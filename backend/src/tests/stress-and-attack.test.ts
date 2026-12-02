@@ -38,8 +38,9 @@ jest.mock('../cron/backupCreation', () => ({
 import bookingsRouter from '../routes/bookingsRoutes';
 import apartmentsRouter from '../routes/apartmentsRoutes';
 import { prisma } from '../config/prisma';
-import { createBookingSchema } from '../validators/booking.validator';
+import { createBookingSchema } from '../../../shared/validators';
 import { normalizeToUTCMidnight } from '../utils/dateUtils';
+import { TEST_ADMIN_TOKEN } from './test-utils';
 import { Booking } from '@prisma/client';
 
 const app = express();
@@ -477,8 +478,6 @@ describe('STRES-07: Veliki payload — oversized polja', () => {
   });
 });
 
-// ✅ FIXED: Load your secure environment token to pass authentication checks cleanly [BUG-07]
-const TEST_ADMIN_TOKEN = process.env.TEST_ADMIN_TOKEN || 'token=mock-admin-session-cookie-payload';
 // =============================================================================
 // §8 DOUBLE CANCEL — brisanje već otkazane rezervacije
 // =============================================================================

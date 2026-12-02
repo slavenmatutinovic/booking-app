@@ -10,7 +10,7 @@
 //   - BookingBar po svakoj rezervaciji
 // =============================================================================
 
-import React, { useCallback } from 'react';
+import React, { useCallback, memo, useMemo } from 'react';
 import type { Apartment } from '../../../../shared/index';
 import type {
   FrontendBooking,
@@ -29,8 +29,8 @@ interface TimelineRowProps {
   apt: Apartment;
   days: Date[];
   dayW: number;
-  occupiedSet: Set<string>;
-  bookings: FrontendBooking[];
+
+  bookings: readonly FrontendBooking[];
   bookingStyles: BookingStylesMap;
   selection: SelectionState | null;
   setSelection: React.Dispatch<React.SetStateAction<SelectionState | null>>;
@@ -50,7 +50,7 @@ interface TimelineRowProps {
 // =============================================================================
 // 🟦 KOMPONENTA
 // =============================================================================
-export function TimelineRow({
+function TimelineRowComponent({
   apt,
   days,
   dayW,
@@ -73,10 +73,27 @@ export function TimelineRow({
 }: TimelineRowProps) {
   const today = startOfDay(new Date());
 
+  const dateStrCache = useMemo(() => {
+    const cache = new Map<number, string>();
+    days.forEach((d, i) => {
+      cache.set(i, formatDate(d));
+    });
+    return cache;
+  }, [days]); // ← Samo kada se promeni days niz
+
+  const checkoutDaysSet = useMemo(() => {
+    const set = new Set<string>();
+    bookings.forEach((b) => {
+      set.add(b.end);
+    });
+    return set;
+  }, [bookings]);
+
   // 1. Provera da li je dan ČVRSTO zauzet (sredina tuđeg boravka)
   const isSolidOccupied = useCallback(
-    (date: Date) => {
-      const dateStr = formatDate(date);
+    (dayIndex: number): boolean => {
+      const dateStr = dateStrCache.get(dayIndex);
+      if (!dateStr) return false;
 
       // Prolazimo kroz sve rezervacije za ovaj konkretan apartman
       return bookings.some((b) => {
@@ -85,7 +102,7 @@ export function TimelineRow({
         return dateStr >= b.start && dateStr < b.end; // 🔒 Ključ: strogo manje od b.end
       });
     },
-    [bookings],
+    [bookings, dateStrCache],
   );
 
   const isPastDate = (date: Date) => date < today;
@@ -107,10 +124,12 @@ export function TimelineRow({
 
         // Ako je u pitanju prvi dan selekcije (dan dolaska novog gosta), on SME da se preklapa sa danom odlaska prethodnog.
         // Zato proveravamo zauzetost samo ako dan nije tačna granica check-out-a.
-        if (isSolidOccupied(days[i])) {
+        if (isSolidOccupied(i)) {
           // Dozvoljavamo preklapanje isključivo ako je to check-out dan prethodne rezervacije
-          const dateStr = formatDate(days[i]);
-          const isExactCheckOut = bookings.some((b) => b.end === dateStr);
+          const dateStr = dateStrCache.get(i);
+          if (!dateStr) return false;
+
+          const isExactCheckOut = checkoutDaysSet.has(dateStr);
 
           // Ako je dan čvrsto zauzet a NIJE dan check-out-a, selekcija je nevalidna
           if (!isExactCheckOut) return false;
@@ -118,7 +137,7 @@ export function TimelineRow({
       }
       return true;
     },
-    [days, isSolidOccupied, bookings],
+    [days, isSolidOccupied, dateStrCache, checkoutDaysSet],
   );
   // Bezbedno čitanje selekcije za vizuelni overlay plavog pravougaonika
   const currentSelectionForThisApt = selection && selection.apartmentId === apt.id;
@@ -138,11 +157,12 @@ export function TimelineRow({
       {/* ── Ćelije ────────────────────────────────────────────────────── */}
       <div className="row-cells">
         {days.map((day, i) => {
-          const isSolidOcc = isSolidOccupied(day);
+          const dateStr = dateStrCache.get(i) || '';
+          const isSolidOcc = isSolidOccupied(i);
           const isPast = isPastDate(day);
           const isT = dateIsToday(day);
-          const dateStr = formatDate(day);
-          const isCheckOutDay = bookings.some((b) => b.end === dateStr);
+
+          const isCheckOutDay = checkoutDaysSet.has(dateStr);
           const blocked = (isSolidOcc && !isCheckOutDay) || isPast;
 
           return (
@@ -201,3 +221,6 @@ export function TimelineRow({
     </div>
   );
 }
+
+export const TimelineRow = memo(TimelineRowComponent);
+TimelineRow.displayName = 'TimelineRow';

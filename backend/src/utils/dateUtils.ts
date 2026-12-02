@@ -46,3 +46,11 @@ export function calcNightsUTC(start: Date, end: Date): number {
 }
 
 export const parseStringToUTCDate = (dateInput: string | Date): Date => parseUTCDate(dateInput);
+
+export function formatDateToString(date: Date): string {
+  const iso = date.toISOString();
+  const parts = iso.split('T');
+  // ✅ Non-null assertion: znamo da split('T') uvek vraća bar jedan element
+  // jer toISOString() uvek vraća "YYYY-MM-DDTHH:mm:ss.sssZ"
+  return parts[0] ?? iso; // Fallback na ceo ISO string ako split ne radi
+}

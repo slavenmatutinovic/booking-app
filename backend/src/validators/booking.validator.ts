@@ -3,6 +3,14 @@ import { z } from 'zod';
 import { createBookingSchema, conditionalGuestSchema } from '../../../shared/validators';
 import { validateBody } from '../middleware/validateMiddleware';
 
+const conditionalCreateSchema = z.object({
+  requestId: z.string().min(1, 'requestId je obavezan'),
+  guest: conditionalGuestSchema.shape.guest,
+  email: conditionalGuestSchema.shape.email,
+  phone: conditionalGuestSchema.shape.phone,
+  capacity: z.coerce.number().int().min(1).max(20).optional(),
+});
+
 /**
  * 🛡️ Conditional Validation Middleware (BUG-02 Fix)
  *
@@ -22,29 +30,8 @@ export const validateConditionalCreate = (
 
   // Check if an administrative request approval chain is running
   if (body && typeof body.requestId === 'string' && body.requestId) {
-    try {
-      // Execute strict parsing using the shared conditional shape reflection
-      const parsedGuestData = conditionalGuestSchema.parse(body);
-
-      // Securely overwrite cleaned, transformed, and lowercased fields back into the request execution pipeline
-      body.guest = parsedGuestData.guest;
-      body.email = parsedGuestData.email;
-      body.phone = parsedGuestData.phone;
-
-      next(); // Data is secured and verified, pass execution directly to the controller
-    } catch (error) {
-      if (error instanceof z.ZodError) {
-        res.status(400).json({
-          error: 'Validacija ličnih podataka gosta nije uspela.',
-          details: error.issues,
-        });
-        return;
-      }
-      next(error);
-    }
-  } else {
-    // If no requestId is present, it's a standard booking creation attempt.
-    // We execute full validation processing over dates, capacity limits, and past-date boundaries.
-    validateBody(createBookingSchema)(req, res, next);
+    validateBody(conditionalCreateSchema)(req, res, next);
+    return;
   }
+  validateBody(createBookingSchema)(req, res, next);
 };

@@ -47,6 +47,7 @@ import bookingsRouter from '../routes/bookingsRoutes';
 import apartmentsRouter from '../routes/apartmentsRoutes';
 import { prisma } from '../config/prisma';
 import { appCache, CACHE_KEYS } from '../utils/cache';
+import { TEST_ADMIN_TOKEN, createTestApartment, cleanupTestData } from './test-utils';
 
 const app = express();
 app.use(express.json());
@@ -272,5 +273,27 @@ describe('Keš: Apartment invalidacija posle izmena', () => {
 
     // Sada treba biti popunjen ponovo
     expect(appCache.get(CACHE_KEYS.APARTMENTS)).toBeDefined();
+  });
+
+  it('C08 — UPDATE apartmana briše :auth i :anon varijante', async () => {
+    // 1. Keširaj kao admin
+    await request(app).get(`/api/apartments/${testApartmentId}`).set('Cookie', [TEST_ADMIN_TOKEN]);
+
+    // 2. Keširaj kao anoniman
+    await request(app).get(`/api/apartments/${testApartmentId}`);
+
+    // 3. Proveri da su obe varijante keširane
+    expect(appCache.get(`apartment:${testApartmentId}:auth`)).toBeDefined();
+    expect(appCache.get(`apartment:${testApartmentId}:anon`)).toBeDefined();
+
+    // 4. Izmeni apartman
+    await request(app)
+      .patch(`/api/apartments/${testApartmentId}`)
+      .set('Cookie', [TEST_ADMIN_TOKEN])
+      .send({ name: 'Novo Ime' });
+
+    // 5. Proveri da su OBE varijante obrisane
+    expect(appCache.get(`apartment:${testApartmentId}:auth`)).toBeUndefined();
+    expect(appCache.get(`apartment:${testApartmentId}:anon`)).toBeUndefined();
   });
 });

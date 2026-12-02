@@ -22,7 +22,7 @@
 //           └── TimelineRow    → ćelije + barovi + modal (po apartmanu)
 // =============================================================================
 
-import { useState, useMemo, useEffect, useCallback } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { addDays, eachDayOfInterval, startOfDay } from 'date-fns';
 import './BookingCalendar.css';
 import { createPortal } from 'react-dom';
@@ -83,7 +83,11 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
   // ── Selekcija ćelija ───────────────────────────────────────────────────────
   const [selection, setSelection] = useState<SelectionState | null>(null);
   const [isSelecting, setIsSelecting] = useState(false);
-  const [scrollLeft, setScrollLeft] = useState(0);
+  const scrollLeftRef = useRef(0);
+
+  const handleTimelineScroll = useCallback((nextScrollLeft: number) => {
+    scrollLeftRef.current = nextScrollLeft; // ← NE triggeruje re-render
+  }, []);
 
   // ── Podaci i CRUD akcije ───────────────────────────────────────────────────
   const {
@@ -99,14 +103,11 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
     isCreating,
     isDeleting,
     bookingStyles,
-    occupiedSet,
     stats,
   } = useCalendarData({
     days,
     dayW,
     startDate,
-    setSelection: useCallback(() => setSelection(null), []), // Stabilna inline referenca
-    isAdmin,
     canEdit,
     onLogout,
   });
@@ -221,7 +222,6 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
           apartments={apartments}
           bookings={bookings}
           bookingStyles={bookingStyles}
-          occupiedSet={occupiedSet}
           dayW={dayW}
           selection={selection}
           setSelection={setSelection}
@@ -236,8 +236,7 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
           isGuest={isGuest}
           deleteBooking={deleteBooking} // 👈 Ovo ostaje jer trake u kalendaru moraju da se brišu!
           isDeleting={isDeleting} // 👈 Ovo ostaje za vizuelni efekat brisanja trake
-          scrollLeft={scrollLeft}
-          setScrollLeft={setScrollLeft}
+          setScrollLeft={handleTimelineScroll}
         />
       </div>
       {/* 🚀 REACT PORTAL: Renderuje se samo JEDAN modal na nivou document.body */}

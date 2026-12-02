@@ -86,20 +86,6 @@ export const createBooking = async (
     const utcStartDate = normalizeToUTCMidnight(parseStringToUTCDate(bookingData.startDate));
     const utcEndDate = normalizeToUTCMidnight(parseStringToUTCDate(bookingData.endDate));
 
-    // 🛡️ PRE-TRANSACTION CHECKPOINT:
-    // Fast-fail duplicate incoming requests immediately using a standard read query.
-    // This offloads traffic from the connection pool, preventing connection timeouts.
-    const earlyConflict = await findConflictingBooking(
-      prisma,
-      bookingData.apartmentId,
-      utcStartDate,
-      utcEndDate,
-    );
-    if (earlyConflict) {
-      res.status(409).json({ error: 'Termin nije slobodan — postoji preklapajuća rezervacija' });
-      return;
-    }
-
     // Pokretanje interaktivne transakcije sa izolacijom i zaključavanjem reda
     const booking = await prisma.$transaction(
       async (tx: ExtendedTransactionClient) => {
@@ -189,11 +175,18 @@ export const createBooking = async (
       bookingId: booking.id,
     });
   } catch (error: unknown) {
+    // ═════════════════════════════════════════════════════════════════════════
+    // ERROR HANDLING
+    // ═════════════════════════════════════════════════════════════════════════
+
     const failedApartmentId = bookingData?.apartmentId
       ? String(bookingData.apartmentId)
       : 'unknown';
 
     if (error instanceof Error) {
+      // ─────────────────────────────────────────────────────────────────────
+      // 1. Apartman ne postoji u bazi
+      // ─────────────────────────────────────────────────────────────────────
       // Obrada greške kada odabrani apartman fizički ne postoji u bazi podataka
       if (error.message === 'APARTMENT_NOT_FOUND') {
         logger.warn({ apartmentId: failedApartmentId }, '⚠️ createBooking — apartman ne postoji');
@@ -201,6 +194,9 @@ export const createBooking = async (
         return;
       }
 
+      // ─────────────────────────────────────────────────────────────────────
+      // 2. Konflikt termina (drugi korisnik je zauzeo)
+      // ─────────────────────────────────────────────────────────────────────
       // Obrada greške kada je drugi korisnik u milisekundi zauzeo isti termin (Konkurentnost)
       if (error.message === 'BOOKING_CONFLICT') {
         logger.warn(
@@ -211,16 +207,19 @@ export const createBooking = async (
         return;
       }
 
-      // =============================================================================
-      // CRITICAL BUG FIX: Usklađujemo provjeru sa stvarnim stringom iz shared/pricing.ts.
-      // Sada sustav točno prepoznaje kada admin nije postavio cjenik za odabrane datume.
-      // =============================================================================
+      /// ─────────────────────────────────────────────────────────────────────
+      // 3. Nedostaje cenovnik za odabrani period
+      // ─────────────────────────────────────────────────────────────────────
       if (error.message && error.message.startsWith('PRICING_FAILED:')) {
         logger.warn(
           { apartmentId: failedApartmentId, errMessage: error.message },
           '⚠️ Pokušaj kreiranja rezervacije bez definisane cene za odabrani period',
         );
 
+        // ZAŠTO 422 (Unprocessable Entity)?
+        // - Ovo nije bag — admin nije konfigurisao cene za taj period
+        // - Zahtev je sintaksno ispravan, ali semantički nevalidan
+        // - 422 je tačan HTTP status za ovaj slučaj
         res.status(422).json({
           error:
             'Za odabrane datume ili kapacitet nije definisana sezonska cena. Molimo admina da postavi cenovnik pre kreiranja rezervacije.',
@@ -228,7 +227,9 @@ export const createBooking = async (
         return;
       }
     }
-
+    // ─────────────────────────────────────────────────────────────────────
+    // 4. Sve ostale greške — globalni error handler
+    // ─────────────────────────────────────────────────────────────────────
     logger.error({ err: error }, '❌ createBooking — neočekivana greška na transakciji');
     next(error); // ← Prosleđuje grešku globalnom handleru
   }

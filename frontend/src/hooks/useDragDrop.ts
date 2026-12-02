@@ -18,6 +18,10 @@ interface UseDragDropProps {
   ) => Promise<void>;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// ✅ Helper funkcije
+// ═══════════════════════════════════════════════════════════════════════════════
+
 // 🟢 Helper: Safely converts any input into a clean "YYYY-MM-DD" text segment without timezone shifts
 function toDashString(dateInput: string | Date): string {
   if (typeof dateInput === 'string') {
@@ -47,6 +51,9 @@ function shiftDateString(dateStr: string, daysToShift: number): string {
   return `${rYear}-${rMonth}-${rDay}`;
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// ✅ GLAVNI HOOK - sa eksplicitnom tipizacijom
+// ═══════════════════════════════════════════════════════════════════════════════
 export const useDragDrop = ({
   canEdit,
   dayW,
@@ -54,6 +61,9 @@ export const useDragDrop = ({
   onBookingUpdate,
   apartments,
 }: UseDragDropProps) => {
+  // ═════════════════════════════════════════════════════════════════════════
+  // ✅ STATE - sa eksplicitnim tipovima
+  // ═════════════════════════════════════════════════════════════════════════
   const [dragging, setDragging] = useState<DraggingState | null>(null);
   const [dragValid, setDragValid] = useState<boolean>(true);
   const [dragStatus, setDragStatus] = useState<{ valid: boolean; shift: number }>({
@@ -61,12 +71,17 @@ export const useDragDrop = ({
     shift: 0,
   });
 
+  // ═════════════════════════════════════════════════════════════════════════
+  // ✅ REF za state (izbegava stale closure u event listenerima)
+  // ═════════════════════════════════════════════════════════════════════════
   const stateRef = useRef({ dragging, dragValid, dragStatus, bookings, apartments });
 
   useEffect(() => {
     stateRef.current = { dragging, dragValid, dragStatus, bookings, apartments };
   }, [dragging, dragValid, dragStatus, bookings, apartments]);
-
+  // ═════════════════════════════════════════════════════════════════════════
+  // ✅ startDrag funkcija
+  // ═════════════════════════════════════════════════════════════════════════
   const startDrag = useCallback(
     (
       // 🛡️ REŠENJE: Govorimo kompajleru da nam live preview tekstovi i cena ne trebaju na samom startu
@@ -77,18 +92,23 @@ export const useDragDrop = ({
       const startStr = toDashString(initialState.originalStart);
       const endStr = toDashString(initialState.originalEnd);
 
-      // Sastavljamo pun DraggingState objekat unutar React state-a
+      // ═════════════════════════════════════════════════════════════════════════
+      // ✅ INICIJALIZACIJA: Postavljamo i state i ref
+      // ═════════════════════════════════════════════════════════════════════════
       setDragging({
         ...initialState,
         currentStartStr: startStr,
         currentEndStr: endStr,
         currentLivePrice: 0, // Početna cena pre pomeranja miša
       });
+
       setDragValid(true);
     },
     [canEdit],
   );
-
+  // ═════════════════════════════════════════════════════════════════════════
+  // ✅ GLAVNI useEffect za mouse evente
+  // ═════════════════════════════════════════════════════════════════════════
   useEffect(() => {
     const handleGlobalMouseMove = (e: MouseEvent) => {
       const {
@@ -97,6 +117,7 @@ export const useDragDrop = ({
         bookings: curBookings,
         apartments: curApartments,
       } = stateRef.current;
+
       if (!curDrag) return;
 
       const deltaX = e.clientX - curDrag.startX;
@@ -130,6 +151,7 @@ export const useDragDrop = ({
           break;
         }
       }
+
       if (import.meta.env.DEV) {
         console.log('[DRAG DIAGNOSTICS - OVERLAP CHECK]', {
           daysShifted,
@@ -138,15 +160,10 @@ export const useDragDrop = ({
           targetEnd: newEndStr,
         });
       }
-      if (daysShifted !== curStatus.shift || isValid !== curStatus.valid) {
-        setDragStatus({
-          shift: daysShifted,
-          valid: isValid,
-        });
-      }
 
-      // 2. Compute dynamic price matrix shifts using your official client engine
-
+      // ═════════════════════════════════════════════════════════════════════
+      // ✅ KALKULACIJA CENE (izvan uslova - uvek se računa)
+      // ═════════════════════════════════════════════════════════════════════
       let dynamicPrice = 0;
       const currentApartment = curApartments.find((a: Apartment) => a.id === curDrag.apartmentId);
 
@@ -175,23 +192,26 @@ export const useDragDrop = ({
           dynamicPrice = 0;
         }
       }
-      const livePriceCalculated = dynamicPrice;
 
-      if (
-        newStartStr !== curDrag.currentStartStr ||
-        newEndStr !== curDrag.currentEndStr ||
-        livePriceCalculated !== curDrag.currentLivePrice
-      ) {
+      // ═════════════════════════════════════════════════════════════════════════
+      // ✅ STATE SE MENJA SAMO KADA SE daysShifted PROMENI
+      // ═════════════════════════════════════════════════════════════════════════
+
+      if (daysShifted !== curStatus.shift || isValid !== curStatus.valid) {
+        setDragStatus({
+          shift: daysShifted,
+          valid: isValid,
+        });
+
+        // ═════════════════════════════════════════════════════════════════════
+        // ✅ STATE UPDATE: Samo kada se shift promeni
+        // ═════════════════════════════════════════════════════════════════════
         setDragging({
           ...curDrag,
           currentStartStr: newStartStr,
           currentEndStr: newEndStr,
-          currentLivePrice: livePriceCalculated, // Assigned and safely consumed here
+          currentLivePrice: dynamicPrice, // Assigned and safely consumed here
         });
-      }
-
-      // Set grid validation state flags to visually toggle colors (e.g. green for valid, red for error)
-      if (isValid !== dragValid) {
         setDragValid(isValid);
       }
     };
@@ -243,7 +263,7 @@ export const useDragDrop = ({
       window.removeEventListener('mousemove', handleGlobalMouseMove);
       window.removeEventListener('mouseup', handleGlobalMouseUp);
     };
-  }, [dragging, dragValid, dayW, onBookingUpdate]);
+  }, [dragging, dayW, onBookingUpdate]);
 
   return {
     dragging,

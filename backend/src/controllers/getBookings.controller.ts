@@ -99,7 +99,7 @@ export const getBookings = async (
     // Prisma query opcije
     const queryOptions: Prisma.BookingFindManyArgs = {
       where,
-      include: { apartment: { select: { id: true, name: true } } },
+      //include: { apartment: { select: { id: true, name: true } } },
       // Uzimamo 1 stavku više da proverimo da li ima još stranica za sledeći cursor
       take: parsedLimit + 1,
       orderBy: { id: 'asc' }, // Za pouzdan cursor, orderBy mora biti na unikatnom polju poput 'id'
@@ -135,7 +135,11 @@ export const getBookings = async (
       }
     }
 
-    const bookings = await prisma.booking.findMany(queryOptions);
+    type FetchedBooking = Prisma.BookingGetPayload<{
+      include: { apartment: { select: { id: true; name: true } } };
+    }>;
+
+    const bookings = (await prisma.booking.findMany(queryOptions)) as FetchedBooking[];
 
     // Provera da li ima sledeće stranice
     let nextCursor: string | undefined = undefined;

@@ -16,6 +16,10 @@
 import NodeCache from 'node-cache';
 import { logger } from './logger';
 
+// =============================================================================
+// 📦 NODE CACHE INSTANCA
+// =============================================================================
+
 export const appCache = new NodeCache({
   stdTTL: 1800, // 30 minuta — podrazumevano za rezervacije
   checkperiod: 120, // Provera isteklih ključeva svakih 2 minuta
@@ -34,9 +38,25 @@ export const CACHE_KEYS = {
   PENDING_REQUESTS: 'requests:pending:all',
 } as const;
 
+// =============================================================================
+// 🟢 INVALIDACIJA KEŠA REZERVACIJA
+// =============================================================================
+
 /**
- * 🟢 POBOLJŠANJE-04: Centralized Eviction Engine
- * Scans RAM indices and flushes all variant strings sharing the "bookings:" namespace prefix
+ * 🧹 CENTRALIZOVANA EVIKCIJA KEŠA ZA REZERVACIJE
+ *
+ * Skanira sve ključeve u RAM-u i briše one koji počinju sa "bookings:"
+ *
+ * ZAŠTO OVO RADI:
+ * - Sve rezervacije su keširane sa prefiksom "bookings:"
+ * - Bilo da je "bookings:2026-07:all" ili "bookings:2026-07:apt-123"
+ * - Filtriramo po prefiksu i brišemo sve varijante
+ *
+ * KADA SE POZIVA:
+ * - Nakon CREATE booking (createBooking.controller.ts)
+ * - Nakon UPDATE booking (bookings.controller.ts)
+ * - Nakon DELETE booking (bookings.controller.ts)
+ * - Nakon EXPIRE request (cleanupCron.ts)
  */
 export function invalidateBookingCache(): void {
   // Extract all keys currently stored inside memory buffer layers
@@ -56,7 +76,23 @@ export function invalidateBookingCache(): void {
   }
 }
 
-// Pomocna funkcija za konfiguraciju bezbednih opcija kolacica
+// =============================================================================
+// 🍪 COOKIE OPTIONS — Helper za autentikaciju
+// =============================================================================
+
+/**
+ * 🍪 Konfiguracija bezbednih opcija kolačića
+ *
+ * ZAŠTO JE OVO VAŽNO:
+ * - httpOnly: true → JavaScript ne može da čita kolačić (zaštita od XSS)
+ * - secure: true (production) → Kolačić se šalje samo preko HTTPS
+ * - sameSite: 'strict' (production) → Kolačić se ne šalje na cross-site zahteve
+ *
+ * RAZLIKA IZMEĐU DEV I PROD:
+ * - Development: secure=false, sameSite='lax' → Radi na http://localhost
+ * - Production: secure=true, sameSite='strict' → Zahteva HTTPS i strogu politiku
+ */
+
 export const getCookieOptions = () => {
   const isProduction = process.env.NODE_ENV === 'production';
   return {
@@ -74,10 +110,20 @@ export const getCookieOptions = () => {
 export function invalidateApartmentCache(apartmentId?: string): void {
   // 1. Ako je prosleđen ID, čistimo specifične instance i pripadajuće stope
   if (apartmentId && typeof apartmentId === 'string') {
-    appCache.del(`apartment:${apartmentId}`);
-    appCache.del(`apartment_rates:${apartmentId}`);
+    appCache.del(`apartment:${apartmentId}`); // Base ključ (legacy)
+    appCache.del(`apartment:${apartmentId}:auth`); // Admin/Viewer varijanta
+    appCache.del(`apartment:${apartmentId}:anon`); // Anonimni varijanta
+    appCache.del(`apartment_rates:${apartmentId}`); // Sezonske cene
   }
+
+  // Debug log — pomaže pri debugging-u keš problema
+  logger.debug(
+    { apartmentId },
+    '🧹 Obrisani svi keš ključevi za apartman (base, auth, anon, rates)',
+  );
 
   // 2. Trajno čistimo krovnu listu svih apartmana da nateramo re-fetch iz baze
   appCache.del(CACHE_KEYS.APARTMENTS);
+
+  logger.debug('🧹 Obrisana globalna lista apartmana iz keša');
 }

@@ -5,7 +5,6 @@
 // Odgovornosti:
 //   1. Paralelno učitava apartmane i rezervacije (Promise.all)
 //   2. Konvertuje ApiBooking → FrontendBooking
-//   3. Memoizuje bookingStyles i occupiedSet
 //   4. Računa statistike (stats)
 //   5. Izlaže createBooking, deleteBooking, handleLogoutClick akcije
 //
@@ -24,7 +23,7 @@ import { getBookings } from '../api/bookings';
 import { executeDeleteBooking, executeLogout, executeMoveBooking } from './calendarActions';
 import { createBookingApi } from '../api/bookings';
 import { remoteLogger } from '../utils/remoteLogger';
-import { parseDateStr, formatDate } from '../utils/dates';
+import { parseDateStr } from '../utils/dates';
 
 // =============================================================================
 // 📐 HELPER — bookingStyle kalkulacija (van hooka, ne uzrokuje re-render)
@@ -90,6 +89,8 @@ export function useCalendarData({
 
   const [isDeleting, setIsDeleting] = useState(false);
 
+  const [isCreating, setIsCreating] = useState(false);
+
   const referenceDate = new Date(startDate);
 
   const ms = new Date(
@@ -112,7 +113,12 @@ export function useCalendarData({
 
         const [aptData, firstPageEnvelope] = await Promise.all([
           getApartments(),
-          getBookings({ startMonth: startMonthStr, endMonth: endMonthStr, cursor: undefined }),
+          getBookings({
+            startMonth: startMonthStr,
+            endMonth: endMonthStr,
+            limit: 500,
+            cursor: undefined,
+          }),
         ]);
         if (cancelledRef.current) return;
 
@@ -125,6 +131,7 @@ export function useCalendarData({
             startMonth: startMonthStr,
             endMonth: endMonthStr,
             cursor: nextCursor,
+            limit: 500,
           });
 
           if (nextPageEnvelope?.bookings) {
@@ -199,21 +206,6 @@ export function useCalendarData({
     return map;
   }, [bookings, days, dayW]);
 
-  /** Set zauzetih ćelija: "apartmentId:yyyy-MM-dd" → O(1) lookup */
-  const occupiedSet = useMemo(() => {
-    const set = new Set<string>();
-    bookings.forEach((b) => {
-      const start = parseDateStr(b.start);
-      const end = parseDateStr(b.end);
-      const current = new Date(start.getTime());
-      while (current <= end) {
-        set.add(`${b.apartmentId}:${formatDate(current)}`);
-        current.setUTCDate(current.getUTCDate() + 1);
-      }
-    });
-    return set;
-  }, [bookings]);
-
   /** Statistike popunjenosti za tekući mesec */
   const stats = useMemo<Stats>(() => {
     const referenceDate = new Date(startDate);
@@ -261,31 +253,36 @@ export function useCalendarData({
       totalPrice: number,
     ): Promise<void> => {
       if (!selData) throw new Error('Nije odabran period na kalendaru.');
+      try {
+        const stringStartDate = selData.startDate.toISOString().split('T')[0];
+        const stringEndDate = selData.endDate.toISOString().split('T')[0];
 
-      const stringStartDate = selData.startDate.toISOString().split('T')[0];
-      const stringEndDate = selData.endDate.toISOString().split('T')[0];
+        setIsCreating(true); // 🟢 Početak učitavanja
 
-      // Pozivamo našu ispravno uvezenu funkciju koja sada radi besprijekorno u runtime-u
-      const newBookingFromServer = await createBookingApi({
-        apartmentId: selData.aptId,
-        guest: formData.guestName,
-        email: formData.email,
-        phone: formData.phone || null,
-        capacity: formData.capacity,
-        startDate: stringStartDate,
-        endDate: stringEndDate,
-        totalPrice: totalPrice,
-      });
+        // Pozivamo našu ispravno uvezenu funkciju koja sada radi besprijekorno u runtime-u
+        const newBookingFromServer = await createBookingApi({
+          apartmentId: selData.aptId,
+          guest: formData.guestName,
+          email: formData.email,
+          phone: formData.phone || null,
+          capacity: formData.capacity,
+          startDate: stringStartDate,
+          endDate: stringEndDate,
+          totalPrice: totalPrice,
+        });
 
-      const synchronizedBooking: FrontendBooking = {
-        ...newBookingFromServer,
-        start: stringStartDate,
-        end: stringEndDate,
-        color: '#3b82f6',
-        isOptimistic: false,
-      } as unknown as FrontendBooking;
+        const synchronizedBooking: FrontendBooking = {
+          ...newBookingFromServer,
+          start: stringStartDate,
+          end: stringEndDate,
+          color: '#3b82f6',
+          isOptimistic: false,
+        } as unknown as FrontendBooking;
 
-      setBookings((prev) => [...prev, synchronizedBooking]);
+        setBookings((prev) => [...prev, synchronizedBooking]);
+      } finally {
+        setIsCreating(false); // 🔴 Kraj učitavanja (izvršava se i ako dođe do greške)
+      }
     },
     [setBookings],
   );
@@ -374,8 +371,8 @@ export function useCalendarData({
     handleLogoutClick,
     bookingError,
     isDeleting,
+    isCreating,
     bookingStyles,
-    occupiedSet,
     stats,
   };
 }

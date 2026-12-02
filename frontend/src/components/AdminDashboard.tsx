@@ -1,16 +1,30 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getPendingRequests, approveBookingRequest, rejectBookingRequest } from '../api/bookings';
 import { fmtShort } from '../utils/dates';
 import { ReservationRequest } from '../../../shared/index';
 import { Link } from 'react-router-dom';
-import React from 'react';
 
 // 🟢 Helper: Computes localized human-readable hours remaining until expiration
-function getRemainingTimeLabel(expiresAtStr: string | Date): { text: string; isUrgent: boolean } {
+/*
+1. useEffect se izvršava synchronously
+2. Promise.resolve() kreira resolved promise
+3. .then() callback se zakazuje za sledeći microtask
+4. useEffect završava (BEZ setState)
+5. React završava render
+6. Microtask se izvršava (nakon render-a)
+7. loadData() se poziva
+8. fetchData() se izvršava
+9. setData() se poziva (VAN useEffect-a)
+10. React triggeruje novi render (normalno)
+*/
+function getRemainingTimeLabel(expiresAtStr: string | Date): {
+  text: string;
+  isUrgent: boolean;
+} {
   const expiryDate = new Date(expiresAtStr);
   const now = new Date();
-
   const diffMs = expiryDate.getTime() - now.getTime();
+
   if (diffMs <= 0) {
     return { text: 'Ističe svakog trenutka ⏳', isUrgent: true };
   }
@@ -18,12 +32,12 @@ function getRemainingTimeLabel(expiresAtStr: string | Date): { text: string; isU
   const totalMinutes = Math.floor(diffMs / (1000 * 60));
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-
-  const isUrgent = hours < 2; // Trigger urgent alert mode if under 2 hours remain
+  const isUrgent = hours < 2;
 
   if (hours === 0) {
     return { text: `Još ${minutes} min`, isUrgent };
   }
+
   return { text: `Još ${hours}h ${minutes}m`, isUrgent };
 }
 
@@ -36,91 +50,181 @@ export function AdminDashboard() {
 
   const REFRESH_INTERVAL_MS = 30_000; // Osvežava svakih 30 sekundi
 
-  // 🎯 FIX: Tracks component mount state across async mutation pipelines
-  const isMountedRef = React.useRef(true);
+  // mountedRef govori da li je komponenta trenutno živa.
+  const mountedRef = useRef(false);
+  //processingRef je trenutni lock za mutacije.
+  const processingRef = useRef(false);
+  //ataVersionRef sprečava da stari fetch pregazi novije stanje.
+  const dataVersionRef = useRef(0);
 
-  useEffect(() => {
-    let active = true;
+  /**
+   * Centralizovano učitavanje pending zahteva.
+   *
+   * Koristi se i za inicijalno učitavanje i za interval refresh.
+   */
+  const loadRequests = useCallback(async (): Promise<void> => {
+    const versionAtStart = dataVersionRef.current;
 
-    async function synchronizeData() {
-      try {
-        const data = await getPendingRequests();
-        if (!active) return;
-        setRequests(data);
-        setLastRefresh(new Date());
-        setError(null); // Completely valid asynchronous execution path
-      } catch (err: unknown) {
-        if (!active) return;
-        const msg = err instanceof Error ? err.message : 'Greška pri učitavanju zahteva.';
-        setError(msg);
-      } finally {
-        if (active) setLoading(false);
+    try {
+      const data = await getPendingRequests();
+
+      /**
+       * Ignorišemo rezultat ako:
+       * - je komponenta unmountovana
+       * - se u međuvremenu desila mutacija ili noviji fetch
+       */
+      if (!mountedRef.current) return;
+      if (versionAtStart !== dataVersionRef.current) return;
+
+      setRequests(data);
+      setLastRefresh(new Date());
+      setError(null);
+    } catch (err: unknown) {
+      if (!mountedRef.current) return;
+      if (versionAtStart !== dataVersionRef.current) return;
+
+      const msg = err instanceof Error ? err.message : 'Greška pri učitavanju zahteva.';
+      setError(msg);
+    } finally {
+      // ═════════════════════════════════════════════════════════════════
+      // ✅ KLJUČNI FIX: setLoading se poziva samo ako je komponenta mountovana
+      // i ako verzija nije promenjena (sprečava stale updates)
+      // ═════════════════════════════════════════════════════════════════
+      if (mountedRef.current && versionAtStart === dataVersionRef.current) {
+        setLoading(false);
       }
     }
+  }, []);
 
-    // Trigger the initial mount execution pipeline immediately
-    synchronizeData();
+  /**
+   * Mount / remount safe effect.
+   *
+   * Ovde je ključno:
+   * - mountedRef.current = true na početku setup-a
+   * - mountedRef.current = false u cleanup-u
+   *
+   * To rešava React Strict Mode problem:
+   * setup → cleanup → setup
+   */
+  useEffect(() => {
+    // ✅ Postavljamo mountedRef na true PRI SVAKOM setup-u (Strict Mode safe)
+    mountedRef.current = true;
 
-    // Establish the background background tracking interval sequence
-    const intervalId = setInterval(() => {
-      synchronizeData();
+    // ✅ Asinhrono pokretanje loadRequests (React 19 compatible)
+    Promise.resolve().then(() => {
+      if (!mountedRef.current) return;
+      void loadRequests();
+    });
+
+    // ✅ Interval refresh svakih 30 sekundi
+    const intervalId = window.setInterval(() => {
+      void loadRequests();
     }, REFRESH_INTERVAL_MS);
 
-    // Structural cleanup phase completely stops trace execution leaks if the admin switches tabs
+    // ✅ Cleanup: Postavljamo mountedRef na false i čistimo interval
     return () => {
-      active = false;
-      isMountedRef.current = false; // Prevents pending mutation updates
-      clearInterval(intervalId);
+      mountedRef.current = false;
+      window.clearInterval(intervalId);
     };
-  }, []); // 📊 Array stays dead empty since the logic uses local encapsulated closures
-  // ── Handler za odobravanje klikom na dugme ───────────────────────────────
-  const handleApprove = async (id: string) => {
-    if (processingId) return;
+  }, [loadRequests]);
+
+  /**
+   * Admin odobrava zahtev.
+   *
+   * Flow:
+   * 1. Zaključamo UI preko processingRef + processingId.
+   * 2. Invalidiramo stare fetch rezultate preko dataVersionRef.
+   * 3. Pozovemo API.
+   * 4. Ako je komponenta još mountovana, izbacimo zahtev iz liste.
+   * 5. U finally uvek otključamo processingRef.
+   */
+  const handleApprove = async (id: string): Promise<void> => {
+    if (processingRef.current) return;
+
+    processingRef.current = true;
+    setProcessingId(id);
+
+    /**
+     * Invalidiramo sve fetch rezultate koji su krenuli pre ove mutacije.
+     * Time sprečavamo da stari interval response vrati odobreni zahtev nazad.
+     */
+    dataVersionRef.current += 1;
+
     try {
-      setProcessingId(id);
       await approveBookingRequest(id);
 
-      // 🎯 FIX: Check lifecycle safely before mutating state
-      if (!isMountedRef.current) return;
+      /**
+       * Mutacija je uspela. Još jednom povećavamo verziju da invalidiramo
+       * fetch koji je eventualno krenuo tokom trajanja approve poziva.
+       */
+      dataVersionRef.current += 1;
+
+      if (!mountedRef.current) return;
+
       alert('✅ Zahtev je uspešno odobren i ubačen u kalendar!');
       setRequests((prev) => prev.filter((req) => req.id !== id));
+      setLastRefresh(new Date());
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
+
       const msg = err instanceof Error ? err.message : 'Neuspešno odobravanje zahteva.';
       alert(`⚠️ Greška: ${msg}`);
     } finally {
-      if (isMountedRef.current) {
+      processingRef.current = false;
+
+      if (mountedRef.current) {
         setProcessingId(null);
       }
     }
   };
-  const handleReject = async (id: string) => {
-    if (processingId) return;
-    if (
-      !confirm(
-        'Da li ste sigurni da želite da odbijete ovaj zahtev? Gost će biti obavešten emailom.',
-      )
-    )
-      return;
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // ✅ handleReject: Admin odbija zahtev
+  // ═════════════════════════════════════════════════════════════════════════
+  const handleReject = async (id: string): Promise<void> => {
+    if (processingRef.current) return;
+
+    const confirmed = window.confirm(
+      'Da li ste sigurni da želite da odbijete ovaj zahtev? Gost će biti obavešten emailom.',
+    );
+
+    if (!confirmed) return;
+
+    processingRef.current = true;
+    setProcessingId(`reject-${id}`);
+
+    dataVersionRef.current += 1;
+
     try {
-      setProcessingId(`reject-${id}`);
       await rejectBookingRequest(id);
 
-      // 🎯 FIX: Check lifecycle safely before mutating state
-      if (!isMountedRef.current) return;
+      dataVersionRef.current += 1;
+
+      if (!mountedRef.current) return;
+
       setRequests((prev) => prev.filter((req) => req.id !== id));
+      setLastRefresh(new Date());
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
+
       const msg = err instanceof Error ? err.message : 'Neuspešno odbijanje zahteva.';
       alert(`⚠️ Greška: ${msg}`);
     } finally {
-      if (isMountedRef.current) {
+      processingRef.current = false;
+
+      if (mountedRef.current) {
         setProcessingId(null);
       }
     }
   };
 
-  if (loading) return <div className="p-4 text-center">Učitavanje zahteva na čekanju...</div>;
-  if (error) return <div className="p-4 text-red-500">Greška: {error}</div>;
+  if (loading) {
+    return <div className="p-4 text-center">Učitavanje zahteva na čekanju...</div>;
+  }
 
+  if (error) {
+    return <div className="p-4 text-red-500">Greška: {error}</div>;
+  }
   return (
     <div className="admin-dashboard-container" style={{ padding: 24, fontFamily: 'sans-serif' }}>
       <div
