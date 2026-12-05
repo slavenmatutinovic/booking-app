@@ -12,7 +12,7 @@
 // =============================================================================
 
 import React, { forwardRef, useMemo } from 'react';
-import { isToday, isSameMonth } from 'date-fns';
+import { isSameMonth } from 'date-fns';
 import type { Apartment } from '../../../../shared/index';
 import type {
   FrontendBooking,
@@ -21,7 +21,7 @@ import type {
   BookingStylesMap,
 } from '../../types/ui';
 import { TimelineRow } from './TimelineRow';
-import { fmtDay, fmtDayShort, formatDate } from '../../utils/dates';
+import { dateToYMD, todayYMD, formatDisplayDate } from '../../utils/dates';
 
 // =============================================================================
 // 🔒 STABILNA PRAZNA LISTA (module-level singleton)
@@ -109,9 +109,9 @@ export const CalendarTimeline = forwardRef<HTMLDivElement, CalendarTimelineProps
     }, [bookings]);
 
     // Indeks "danas" kolone za vertikalnu liniju
-    const todayStr = formatDate(new Date());
+    const todayStr = todayYMD();
     const todayIdx = useMemo(
-      () => days.findIndex((d) => formatDate(d) === todayStr),
+      () => days.findIndex((d) => dateToYMD(d) === todayStr),
       [days, todayStr],
     );
 
@@ -132,15 +132,16 @@ export const CalendarTimeline = forwardRef<HTMLDivElement, CalendarTimelineProps
         {/* ── Header: datumi ──────────────────────────────────────────── */}
         <div className="timeline-header">
           {days.map((day, i) => {
-            const isT = isToday(day);
+            const dayYMD = dateToYMD(day);
+            const isT = dayYMD === todayStr;
             const inMonth = isSameMonth(day, startDate);
             return (
               <div key={i} className={`day-header${isT ? ' today' : ''}`}>
                 <span className={`day-number${isT ? ' today' : ''}${!inMonth ? ' outside' : ''}`}>
-                  {fmtDay(day)}
+                  {formatDisplayDate(dayYMD, { day: 'numeric' })}
                 </span>
                 <span className={`day-name${isT ? ' today' : ''}${!inMonth ? ' outside' : ''}`}>
-                  {fmtDayShort(day)}
+                  {formatDisplayDate(dayYMD, { weekday: 'short' })}
                 </span>
               </div>
             );

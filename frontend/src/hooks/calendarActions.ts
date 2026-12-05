@@ -1,24 +1,7 @@
-// =============================================================================
-// ⚡ frontend/src/hooks/calendarActions.ts
-// =============================================================================
-//
-// ČISTE ASYNC AKCIJE — bez React importa, bez hook-ova.
-//
-// Prethodno: BookingCalendar.handlers.ts (u components/ folderu)
-// Premesteno ovde jer su ove funkcije logika, ne UI komponente.
-//
-// Sve funkcije koriste optimistic update pattern:
-//   1. Odmah ažurirati UI
-//   2. Poslati API zahtev
-//   3. Greška → rollback + alert
-//
-// Testabilnost: Nema React importa — lako se testira bez DOM-a.
-// =============================================================================
 import type { Dispatch, SetStateAction } from 'react';
-import type { FrontendBooking } from '../types/ui';
-import type { SelData } from '../types/ui';
-import { PALETTE } from '../../../shared/index';
-import { formatDate, parseDateStr } from '../utils/dates';
+import type { FrontendBooking, SelData } from '../types/ui';
+import { PALETTE, UpdateBookingPayload } from '../../../shared/index';
+import { dateToYMD, parseYMDToUTCDate, isValidYMD, YMDString } from '../../../shared/dates';
 import { logoutUser } from '../api/auth';
 import {
   updateBooking as apiUpdate,
@@ -27,11 +10,24 @@ import {
   createBookingApi,
 } from '../api/bookings';
 import toast from 'react-hot-toast';
-import { UpdateBookingPayload } from '../../../shared/index';
 // =============================================================================
 // 🧮 UTILITY
 // =============================================================================
 
+/**
+ * Pomoćna funkcija koja osigurava čist YYYY-MM-DD format bez obzira da li je
+ * ulaz Date objekat, čist YYYY-MM-DD string ili pun ISO string.
+ */
+function normalizeToYMD(value: Date | string): YMDString {
+  if (value instanceof Date) {
+    return dateToYMD(value);
+  }
+  const datePart = value.slice(0, 10);
+  if (!isValidYMD(datePart)) {
+    throw new Error(`Neispravan format datuma: ${value}`);
+  }
+  return datePart as YMDString;
+}
 /**
  * Provjera vremenskog preklapanja dvije rezervacije (inkluzivno).
  * Poziva se i tokom drag-a (vizuelna provjera) i pri kreiranju (sigurnosna).
@@ -40,10 +36,10 @@ export function bookingsConflict(
   a: Pick<FrontendBooking, 'start' | 'end'>,
   b: FrontendBooking,
 ): boolean {
-  const as = parseDateStr(a.start),
-    ae = parseDateStr(a.end);
-  const bs = parseDateStr(b.start),
-    be = parseDateStr(b.end);
+  const as = parseYMDToUTCDate(a.start),
+    ae = parseYMDToUTCDate(a.end);
+  const bs = parseYMDToUTCDate(b.start),
+    be = parseYMDToUTCDate(b.end);
   return as < be && ae > bs;
 }
 
@@ -80,14 +76,20 @@ export const executeCreateBooking = async ({
 }: CreateBookingArgs): Promise<void> => {
   if (!guestName.trim() || !selData) return;
 
+  let startYMD: YMDString;
+  let endYMD: YMDString;
+
+  try {
+    startYMD = normalizeToYMD(selData.startDate);
+    endYMD = normalizeToYMD(selData.endDate);
+  } catch {
+    toast.error('Greška: Neispravan format izabranih datuma.');
+    return;
+  }
+
   // Lokalna provjera konflikta (server je pravi čuvar — ovo je UX)
   const hasConflict = bookings.some(
-    (b) =>
-      b.apartmentId === aptId &&
-      bookingsConflict(
-        { start: formatDate(selData.startDate), end: formatDate(selData.endDate) },
-        b,
-      ),
+    (b) => b.apartmentId === aptId && bookingsConflict({ start: startYMD, end: endYMD }, b),
   );
   if (hasConflict) {
     toast.error('Izabrani termin je zauzet!');
@@ -99,8 +101,8 @@ export const executeCreateBooking = async ({
   const tempBooking: FrontendBooking = {
     id: tempId,
     apartmentId: aptId,
-    start: formatDate(selData.startDate),
-    end: formatDate(selData.endDate),
+    start: startYMD,
+    end: endYMD,
     guest: guestName.trim(),
     email,
     color: PALETTE[bookings.length % PALETTE.length],
@@ -115,8 +117,8 @@ export const executeCreateBooking = async ({
   try {
     // 🔒 REŠENJE: Koristimo formatDate da izvučemo čist "YYYY-MM-DD" string
     // i ručno mu lepimo fiksnu UTC ponoć. Vremenska zona više ne može da pomeri datum unazad!
-    const finalStartDateStr = `${formatDate(selData.startDate)}T00:00:00.000Z`;
-    const finalEndDateStr = `${formatDate(selData.endDate)}T00:00:00.000Z`;
+    const finalStartDateStr = `${startYMD}T00:00:00.000Z`;
+    const finalEndDateStr = `${endYMD}T00:00:00.000Z`;
     const bookingCapacityNumber = Number(capacity);
 
     if (isAdmin) {
@@ -181,20 +183,16 @@ export const executeMoveBooking = async (
   setBookings: Dispatch<SetStateAction<FrontendBooking[]>>,
   fallback: MoveBookingFallback,
 ): Promise<void> => {
-  // 🔒 REŠENJE ZA BUG-19: Pretvaramo stringove u Date objekte radi 100% sigurnosti,
-  // a tvoj 'formatDate' iz njih nepogrešivo izvlači čist "YYYY-MM-DD" bez obzira na ulazni format!
-  const dateStartObj = new Date(newStart);
-  const dateEndObj = new Date(newEnd);
+  let cleanStart: string;
+  let cleanEnd: string;
 
-  // Defanzivna provera da sprečimo slanje nevalidnih stringova na API ako kalendar vrati loš unos
-  if (isNaN(dateStartObj.getTime()) || isNaN(dateEndObj.getTime())) {
+  try {
+    cleanStart = normalizeToYMD(newStart);
+    cleanEnd = normalizeToYMD(newEnd);
+  } catch {
     toast.error('Greška: Kalendar je vratio nevalidan format datuma.');
     return;
   }
-
-  // Koristimo tvoju UTC-safe funkciju da generišemo čist string (Zatvaramo sivu zonu)
-  const cleanStart = formatDate(dateStartObj);
-  const cleanEnd = formatDate(dateEndObj);
 
   // Sklapamo čiste ISO stringove sa tvojim ispravnim hotelskim ponoćnim sufiksom
   const isoStartString = `${cleanStart}T00:00:00.000Z`;

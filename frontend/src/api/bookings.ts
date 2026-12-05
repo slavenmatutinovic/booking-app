@@ -1,5 +1,3 @@
-// frontend/src/api/bookings.ts
-//  CRUD za rezervacije
 import apiFetch from './index';
 import { remoteLogger } from '../utils/remoteLogger';
 import {
@@ -10,12 +8,13 @@ import {
 } from '../../../shared/index';
 
 export type CreateBookingPayload = Omit<ApiBooking, 'id' | 'status' | 'startDate' | 'endDate'> & {
-  startDate: string; // Prisiljavamo slanje isključivo u obliku "YYYY-MM-DD"
-  endDate: string; // Prisiljavamo slanje isključivo u obliku "YYYY-MM-DD"
+  startDate: string;
+  endDate: string;
 };
 
-// ─── GET /api/bookings ─────────────────────────────────────────────────────────
 export const getBookings = async (params?: {
+  from?: string;
+  to?: string;
   month?: string;
   startMonth?: string;
   endMonth?: string;
@@ -24,6 +23,9 @@ export const getBookings = async (params?: {
   limit?: number;
 }): Promise<BookingsResponse> => {
   const query = new URLSearchParams();
+  // DODATO (PL-03 / DATE-03): Podrška za poluotvoreni opseg [from, to)
+  if (params?.from) query.set('from', params.from);
+  if (params?.to) query.set('to', params.to);
   if (params?.month) query.set('month', params.month);
   if (params?.startMonth) query.set('startMonth', params.startMonth);
   if (params?.endMonth) query.set('endMonth', params.endMonth);
@@ -32,10 +34,8 @@ export const getBookings = async (params?: {
   if (params?.limit) query.set('limit', String(params.limit));
 
   const endpoint = `bookings${query.toString() ? '?' + query.toString() : ''}`;
-  remoteLogger({ level: 'info', message: `GET /api/${endpoint}` });
-
   const response = await apiFetch(endpoint);
-  const data = await response.json();
+  const data = (await response.json()) as BookingsResponse & { error?: string };
 
   if (!response.ok) {
     remoteLogger({
@@ -46,218 +46,136 @@ export const getBookings = async (params?: {
     throw new Error(data.error || 'Greška pri učitavanju rezervacija');
   }
 
-  remoteLogger({ level: 'info', message: `Učitano rezervacija: ${data.bookings?.length || 0}` });
-
   return {
     bookings: data.bookings || [],
-    nextCursor: data.nextCursor || null,
+    ...(data.nextCursor ? { nextCursor: data.nextCursor } : {}),
   };
 };
 
-// ─── POST /api/bookings ────────────────────────────────────────────────────────
 export const createBookingApi = async (payload: CreateBookingPayload): Promise<ApiBooking> => {
-  remoteLogger({
-    level: 'info',
-    message: 'POST /api/bookings',
-    errorDetails: { apartmentId: payload.apartmentId, guest: payload.guest },
-  });
-
   const response = await apiFetch('bookings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload), // JSON.stringify pretvara naš strogi objekt u mrežni stream
+    body: JSON.stringify({
+      ...payload,
+      // IZMENJENO (DATE-08): Slanje čistog YYYY-MM-DD stringa
+      startDate: String(payload.startDate).slice(0, 10),
+      endDate: String(payload.endDate).slice(0, 10),
+    }),
   });
-  const data = await response.json();
+
+  // IZMENJENO: Telo odgovora se čita samo JEDNOM (sprečava TypeError: Body is already used)
+  const data = (await response.json()) as { booking: ApiBooking; error?: string };
 
   if (!response.ok) {
-    const errorData = await response.json();
     remoteLogger({
       level: 'error',
       message: 'Greška pri kreiranju rezervacije',
       errorDetails: data,
     });
-    throw new Error(errorData.error || 'Greška prilikom kreiranja rezervacije.');
+    throw new Error(data.error || 'Greška prilikom kreiranja rezervacije.');
   }
 
-  remoteLogger({
-    level: 'info',
-    message: 'Rezervacija kreirana',
-    errorDetails: { bookingId: data.booking.id },
-  });
-  // Vraćamo čisti ApiBooking objekt koji se nominalno podudara s tvojim shared modulom, ali je zapravo "mrežni DTO" (Data Transfer Object) koji je prošao kroz JSON serijalizaciju i deserializaciju, osiguravajući da nema neočekivanih tipova ili struktura koje bi mogle uzrokovati probleme u frontend logici. Ovo je najsigurniji način da se osigura kompatibilnost između frontenda i backend API-ja.
   return data.booking;
 };
 
-// ─── POST /api/bookings/requests (Zahtev gosta na čekanju) ──────────────────────
 export const createBookingRequest = async (
   payload: CreateBookingPayload,
 ): Promise<{ message: string }> => {
-  // Bezbedno logovanje pomoću optional chaining-a (?.) da sprečimo pad frontenda
-  remoteLogger({
-    level: 'info',
-    message: 'Klijentski zahtev: POST /api/bookings/requests',
-    errorDetails: {
-      apartmentId: payload?.apartmentId,
-      guest: payload?.guest,
-    },
-  });
-
-  // 🚀 POGAĐA TAČNU NOVU PUTANJU: /api/bookings/requests
   const response = await apiFetch('bookings/requests', {
     method: 'POST',
     body: JSON.stringify({
       ...payload,
-      startDate:
-        typeof payload.startDate === 'string'
-          ? payload.startDate
-          : new Date(payload.startDate).toISOString(),
-      endDate:
-        typeof payload.endDate === 'string'
-          ? payload.endDate
-          : new Date(payload.endDate).toISOString(),
+      // IZMENJENO (DATE-08): Slanje čistog YYYY-MM-DD formata
+      startDate: String(payload.startDate).slice(0, 10),
+      endDate: String(payload.endDate).slice(0, 10),
+      // DODATO (PL-06): Prosleđivanje kapaciteta serveru
+      capacity: Number(payload.capacity),
     }),
   });
 
-  const data = await response.json();
-
+  const data = (await response.json()) as { message: string; error?: string };
   if (!response.ok) {
-    remoteLogger({
-      level: 'error',
-      message: 'Greška pri slanju zahteva gosta',
-      errorDetails: data,
-    });
     throw new Error(data.error || 'Greška pri slanju zahteva');
   }
-
-  remoteLogger({
-    level: 'info',
-    message: 'Zahtev gosta uspešno prosleđen',
-    errorDetails: data,
-  });
 
   return data;
 };
 
-// ─── DELETE /api/bookings/:id (soft delete) ────────────────────────────────────
 export const deleteBooking = async (id: string): Promise<void> => {
-  remoteLogger({ level: 'info', message: `DELETE /api/bookings/${id}` });
-
   const response = await apiFetch(`bookings/${id}`, { method: 'DELETE' });
-  const data = await response.json();
-
+  const data = (await response.json()) as { error?: string };
   if (!response.ok) {
-    remoteLogger({
-      level: 'error',
-      message: 'Greška pri brisanju rezervacije',
-      errorDetails: data,
-    });
     throw new Error(data.error || 'Greška pri brisanju rezervacije');
   }
-
-  remoteLogger({ level: 'info', message: `Rezervacija ${id} otkazana` });
 };
 
-function toISOStringSafe(val: Date | string | undefined | null): string | undefined {
+function toYMDSafe(val: Date | string | undefined | null): string | undefined {
   if (val === undefined || val === null) return undefined;
-  if (val instanceof Date) return val.toISOString();
-  if (typeof val === 'string') return val;
-  // Fallback: forced string conversion catches any edge case
-  return String(val);
+  if (val instanceof Date) return val.toISOString().slice(0, 10);
+  return String(val).slice(0, 10);
 }
 
 export const updateBooking = async (
   id: string,
-  payload: UpdateBookingPayload,
+  payload: UpdateBookingPayload & { notifyGuest?: boolean },
 ): Promise<ApiBooking> => {
-  // Build a clean body — no Date objects can leak through spread
   const cleanBody: Record<string, unknown> = {};
   if (payload.guest !== undefined) cleanBody.guest = payload.guest;
   if (payload.email !== undefined) cleanBody.email = payload.email;
   if (payload.phone !== undefined) cleanBody.phone = payload.phone;
   if (payload.status !== undefined) cleanBody.status = payload.status;
-  if (payload.startDate !== undefined) cleanBody.startDate = toISOStringSafe(payload.startDate);
-  if (payload.endDate !== undefined) cleanBody.endDate = toISOStringSafe(payload.endDate);
+  if (payload.notifyGuest !== undefined) cleanBody.notifyGuest = payload.notifyGuest;
+  // IZMENJENO: Šalje YYYY-MM-DD string umesto ISO timestamp-a
+  if (payload.startDate !== undefined) cleanBody.startDate = toYMDSafe(payload.startDate);
+  if (payload.endDate !== undefined) cleanBody.endDate = toYMDSafe(payload.endDate);
 
   const response = await apiFetch(`bookings/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(cleanBody),
   });
-  const data = await response.json();
+  const data = (await response.json()) as { booking: ApiBooking; error?: string };
   if (!response.ok) throw new Error(data.error || 'Greška pri ažuriranju rezervacije');
-
-  remoteLogger({ level: 'info', message: `Rezervacija ${id} ažurirana` });
   return data.booking;
 };
 
-// ─── GET /api/bookings/requests/pending (Admin uvid) ──────────────────────────
 export const getPendingRequests = async (): Promise<ReservationRequest[]> => {
-  remoteLogger({
-    level: 'info',
-    message: 'GET /api/bookings/requests/pending — Povlačenje zahteva',
-  });
-
   const response = await apiFetch('bookings/requests/pending');
-  const data = await response.json();
-
+  const data = (await response.json()) as ReservationRequest[] & { error?: string };
   if (!response.ok) {
-    remoteLogger({
-      level: 'error',
-      message: 'Greška pri čitanju zahteva na čekanju',
-      errorDetails: data,
-    });
     throw new Error(data.error || 'Greška pri čitanju zahteva.');
   }
-
   return data;
 };
-// ─── GET /api/bookings/requests/count (Badge za navigaciju) ───────────────────
+
 export const getPendingRequestsCount = async (): Promise<number> => {
   const response = await apiFetch('bookings/requests/count');
-  if (!response.ok) return 0; // Tiho ne prikazuje badge ako API zakaže
-  const data = await response.json();
+  if (!response.ok) return 0;
+  const data = (await response.json()) as { count?: number };
   return data.count ?? 0;
 };
 
-// ─── POST /api/bookings/requests/approve (Pametno odobravanje) ────────────────
 export const approveBookingRequest = async (
   requestId: string,
 ): Promise<{ message: string; booking: ApiBooking }> => {
-  remoteLogger({
-    level: 'info',
-    message: `POST /api/bookings/ — Odobravanje zahteva ${requestId}`,
-  });
-
-  const response = await apiFetch('bookings', {
+  const response = await apiFetch('bookings/requests/approve', {
     method: 'POST',
     body: JSON.stringify({ requestId }),
   });
-
-  const data = await response.json();
-
+  const data = (await response.json()) as { message: string; booking: ApiBooking; error?: string };
   if (!response.ok) {
-    remoteLogger({ level: 'error', message: 'Greška pri odobravanju zahteva', errorDetails: data });
     throw new Error(data.error || 'Greška pri odobravanju zahteva.');
   }
-
-  return data; // { message: string, booking: ApiBooking }
+  return data;
 };
 
 export const rejectBookingRequest = async (requestId: string): Promise<{ message: string }> => {
-  remoteLogger({
-    level: 'info',
-    message: `PATCH /api/bookings/requests/${requestId}/reject — Odbijanje zahteva`,
-  });
-
   const response = await apiFetch(`bookings/requests/${requestId}/reject`, {
     method: 'PATCH',
   });
-
-  const data = await response.json();
-
+  const data = (await response.json()) as { message: string; error?: string };
   if (!response.ok) {
-    remoteLogger({ level: 'error', message: 'Greška pri odbijanju zahteva', errorDetails: data });
     throw new Error(data.error || 'Greška pri odbijanju zahteva.');
   }
-
   return data;
 };

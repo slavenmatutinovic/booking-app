@@ -5,6 +5,7 @@ import { ApartmentRateData } from '../../../shared/index';
 import { deleteApartmentRate, updateApartmentRate, createApartmentRate } from '../api/rates';
 import { remoteLogger } from '../utils/remoteLogger';
 
+// Postojeći interface zadržan bez dodavanja novih
 interface ApartmentRatesManagerProps {
   apartmentId: string;
   apartmentName: string;
@@ -26,27 +27,22 @@ export default function ApartmentRatesManager({
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
-
     if (!startDate || !endDate || !price) {
       toast.error('Sva polja su obavezna.');
       return;
     }
-
     const parsedPrice = parseFloat(price);
     if (isNaN(parsedPrice) || parsedPrice <= 0) {
       toast.error('Cena mora biti validan pozitivan broj.');
       return;
     }
-
     try {
       setIsSubmitting(true);
-
       remoteLogger({
         level: 'info',
-        message: `'💰 Pokretanje asinhronog unosa nove sezone`,
+        message: 'Pokretanje asinhronog unosa nove sezone',
         errorDetails: { apartmentId, startDate, endDate, parsedPrice, capacity },
       });
-
       await createApartmentRate({
         apartmentId,
         startDate,
@@ -54,7 +50,6 @@ export default function ApartmentRatesManager({
         price: parsedPrice,
         capacity,
       });
-
       toast.success('Sezonska cena uspešno dodata!');
       setStartDate('');
       setEndDate('');
@@ -65,28 +60,22 @@ export default function ApartmentRatesManager({
       const error = err as Error;
       remoteLogger({
         level: 'error',
-        message: `❌ Greška prilikom upisa nove sezone u bazu'`,
+        message: 'Greška prilikom upisa nove sezone u bazu',
         errorDetails: {
           stack: error.stack,
           componentStack: apartmentId,
         },
       });
-
       toast.error(error.message || 'Greška pri čuvanju cene.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // 🛡️ Tipski bezbedno grupisanje: Kreiramo niz jedinstvenih kapaciteta koji postoje u podacima
-  // Sortiramo ih od najmanjeg ka najvećem (1 osoba, 2 osobe, 3 osobe...)
   const unikatniKapaciteti = Array.from(new Set(existingRates.map((r) => r.capacity ?? 2))).sort(
     (a, b) => a - b,
   );
 
-  // =============================================================================
-  // 💰 frontend/src/components/ApartmentRatesManager.tsx — DEO 2 od 2
-  // =============================================================================
   return (
     <div
       style={{
@@ -103,7 +92,6 @@ export default function ApartmentRatesManager({
         💰 Cenovnik i sezone za apartman: <span style={{ color: '#2563eb' }}>{apartmentName}</span>
       </h2>
 
-      {/* 1. SEKCIJA: Lista grupisanih sezonskih cena */}
       <div style={{ marginBottom: '32px' }}>
         <h3
           style={{
@@ -125,9 +113,11 @@ export default function ApartmentRatesManager({
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             {unikatniKapaciteti.map((trenutniKapacitet) => {
-              const ceneZaKapacitet = existingRates.filter(
-                (r) => (r.capacity ?? 2) === trenutniKapacitet,
-              );
+              // Sortiranje opsega hronološki po startDate kako bi detekcija rupa (gapova) bila tačna
+              const ceneZaKapacitet = existingRates
+                .filter((r) => (r.capacity ?? 2) === trenutniKapacitet)
+                .sort((a, b) => a.startDate.slice(0, 10).localeCompare(b.startDate.slice(0, 10)));
+
               const oznakaGostiju =
                 trenutniKapacitet === 1 ? 'osobu' : trenutniKapacitet < 5 ? 'osobe' : 'osoba';
 
@@ -177,110 +167,140 @@ export default function ApartmentRatesManager({
                   </div>
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {ceneZaKapacitet.map((rate: ApartmentRateData) => (
-                      <div
-                        key={rate.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '10px 14px',
-                          background: '#ffffff',
-                          borderRadius: '6px',
-                          border: '1px solid #e2e8f0',
-                          fontSize: '13px',
-                        }}
-                      >
-                        <div>
-                          📅 <strong>{format(new Date(rate.startDate), 'dd.MM.yyyy')}</strong> do{' '}
-                          <strong>{format(new Date(rate.endDate), 'dd.MM.yyyy')}</strong>
-                        </div>
+                    {ceneZaKapacitet.map((rate: ApartmentRateData, idx: number) => {
+                      // DODATO (FLOW-09): Detekcija nepokrivenog perioda (rupe) između prethodne i trenutne sezone
+                      const prevRate = idx > 0 ? ceneZaKapacitet[idx - 1] : undefined;
+                      const prevEndYMD = prevRate ? prevRate.endDate.slice(0, 10) : null;
+                      const currStartYMD = rate.startDate.slice(0, 10);
+                      const hasGap = Boolean(prevEndYMD && prevEndYMD < currStartYMD);
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <span style={{ fontWeight: 'bold', color: '#059669', fontSize: '14px' }}>
-                            {Number(rate.price).toFixed(2)} € / noć
-                          </span>
+                      return (
+                        <React.Fragment key={rate.id}>
+                          {hasGap && prevEndYMD && (
+                            <div
+                              style={{
+                                background: '#fffbeb',
+                                border: '1px solid #f59e0b',
+                                color: '#92400e',
+                                padding: '8px 12px',
+                                borderRadius: '6px',
+                                fontSize: '12px',
+                              }}
+                            >
+                              ⚠️ <strong>Nepokriven period:</strong> Između{' '}
+                              <strong>{format(new Date(prevEndYMD), 'dd.MM.yyyy')}</strong> i{' '}
+                              <strong>{format(new Date(currStartYMD), 'dd.MM.yyyy')}</strong> nije
+                              definisana cena.
+                            </div>
+                          )}
 
-                          <button
-                            type="button"
-                            onClick={async (): Promise<void> => {
-                              const trenutnaCena = rate.price.toString();
-                              const novaCenaStr = window.prompt(
-                                'Unesite novu cenu (€/noć):',
-                                trenutnaCena,
-                              );
-
-                              if (novaCenaStr !== null) {
-                                const novaCena = parseFloat(novaCenaStr);
-                                if (isNaN(novaCena) || novaCena <= 0) {
-                                  toast.error('Molimo unesite validan pozitivan broj.');
-                                  return;
-                                }
-                                try {
-                                  await updateApartmentRate(rate.id, novaCena);
-                                  toast.success('Cena uspešno izmenjena!');
-                                  onRateAdded();
-                                } catch (err: unknown) {
-                                  toast.error((err as Error).message);
-                                }
-                              }
-                            }}
+                          <div
                             style={{
-                              background: '#e0f2fe',
-                              color: '#0369a1',
-                              border: 'none',
-                              borderRadius: '4px',
-                              width: '24px',
-                              height: '24px',
-                              cursor: 'pointer',
                               display: 'flex',
+                              justifyContent: 'space-between',
                               alignItems: 'center',
-                              justifyContent: 'center',
-                              fontSize: '12px',
+                              padding: '10px 14px',
+                              background: '#ffffff',
+                              borderRadius: '6px',
+                              border: '1px solid #e2e8f0',
+                              fontSize: '13px',
                             }}
-                            title="Izmeni cenu"
                           >
-                            ✏️
-                          </button>
+                            <div>
+                              📅 <strong>{format(new Date(rate.startDate), 'dd.MM.yyyy')}</strong>{' '}
+                              do <strong>{format(new Date(rate.endDate), 'dd.MM.yyyy')}</strong>{' '}
+                              {/* DODATO (FLOW-09): Jasna oznaka da je krajnji datum dan odjave (isključivo) */}
+                              <span style={{ color: '#6b7280', fontSize: '12px' }}>
+                                (dan izlaska, isključivo)
+                              </span>
+                            </div>
 
-                          <button
-                            type="button"
-                            onClick={async (): Promise<void> => {
-                              if (
-                                window.confirm(
-                                  'Da li ste sigurni da želite da obrišete ovaj cenovnik?',
-                                )
-                              ) {
-                                try {
-                                  await deleteApartmentRate(rate.id);
-                                  toast.success('Sezonska cena uspešno obrisana.');
-                                  onRateAdded();
-                                } catch (err: unknown) {
-                                  toast.error((err as Error).message);
-                                }
-                              }
-                            }}
-                            style={{
-                              background: '#fee2e2',
-                              color: '#dc2626',
-                              border: 'none',
-                              borderRadius: '4px',
-                              width: '24px',
-                              height: '24px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 'bold',
-                              fontSize: '12px',
-                            }}
-                            title="Obriši sezonsku cenu"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                              <span
+                                style={{ fontWeight: 'bold', color: '#059669', fontSize: '14px' }}
+                              >
+                                {Number(rate.price).toFixed(2)} € / noć
+                              </span>
+                              <button
+                                type="button"
+                                onClick={async (): Promise<void> => {
+                                  const trenutnaCena = rate.price.toString();
+                                  const novaCenaStr = window.prompt(
+                                    'Unesite novu cenu (€/noć):',
+                                    trenutnaCena,
+                                  );
+                                  if (novaCenaStr !== null) {
+                                    const novaCena = parseFloat(novaCenaStr);
+                                    if (isNaN(novaCena) || novaCena <= 0) {
+                                      toast.error('Molimo unesite validan pozitivan broj.');
+                                      return;
+                                    }
+                                    try {
+                                      await updateApartmentRate(rate.id, novaCena);
+                                      toast.success('Cena uspešno izmenjena!');
+                                      onRateAdded();
+                                    } catch (err: unknown) {
+                                      toast.error((err as Error).message);
+                                    }
+                                  }
+                                }}
+                                style={{
+                                  background: '#e0f2fe',
+                                  color: '#0369a1',
+                                  border: 'none',
+                                  borderRadius: '4px',
+                                  width: '24px',
+                                  height: '24px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontSize: '12px',
+                                }}
+                                title="Izmeni cenu"
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async (): Promise<void> => {
+                                  if (
+                                    window.confirm(
+                                      'Da li ste sigurni da želite da obrišete ovaj cenovnik?',
+                                    )
+                                  ) {
+                                    try {
+                                      await deleteApartmentRate(rate.id);
+                                      toast.success('Sezonska cena uspešno obrisana.');
+                                      onRateAdded();
+                                    } catch (err: unknown) {
+                                      toast.error((err as Error).message);
+                                    }
+                                  }
+                                }}
+                                style={{
+                                  background: '#fee2e2',
+                                  color: '#dc2626',
+                                  border: 'none',
+                                  borderRadius: '4px',
+                                  width: '24px',
+                                  height: '24px',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  fontWeight: 'bold',
+                                  fontSize: '12px',
+                                }}
+                                title="Obriši sezonsku cenu"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                          </div>
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -291,7 +311,6 @@ export default function ApartmentRatesManager({
 
       <hr style={{ border: 0, borderTop: '1px solid #e5e7eb', marginBottom: '20px' }} />
 
-      {/* 2. SEKCIJA: Forma za dodavanje nove sezonske cene */}
       <form
         onSubmit={handleSubmit}
         style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
@@ -299,7 +318,6 @@ export default function ApartmentRatesManager({
         <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#4b5563' }}>
           Dodaj novi sezonski opseg:
         </h3>
-
         <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label style={{ fontSize: '12px', fontWeight: 500, color: '#374151' }}>
@@ -317,10 +335,9 @@ export default function ApartmentRatesManager({
               }}
             />
           </div>
-
           <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label style={{ fontSize: '12px', fontWeight: 500, color: '#374151' }}>
-              Kraj sezone
+              Kraj sezone (dan izlaska, isključivo)
             </label>
             <input
               type="date"
@@ -334,7 +351,6 @@ export default function ApartmentRatesManager({
               }}
             />
           </div>
-
           <div style={{ flex: '1 1 120px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label style={{ fontSize: '12px', fontWeight: 500, color: '#374151' }}>
               Cena po noćenju (€)
@@ -356,7 +372,6 @@ export default function ApartmentRatesManager({
               }}
             />
           </div>
-
           <div style={{ flex: '1 1 120px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <label style={{ fontSize: '12px', fontWeight: 500, color: '#374151' }}>
               Maks. kapacitet
@@ -383,7 +398,6 @@ export default function ApartmentRatesManager({
             </select>
           </div>
         </div>
-
         <button
           type="submit"
           disabled={isSubmitting}

@@ -4,6 +4,7 @@ import { createApartmentRateSchema } from '../validators/apartment.validator';
 import { logger } from '../utils/logger';
 import { appCache, invalidateApartmentCache } from '../utils/cache';
 import { Prisma } from '@prisma/client';
+import { dateToYMD, parseYMDToUTCDate } from '../../../shared/dates';
 
 /**
  * 💰 POST /api/apartments/rates
@@ -28,24 +29,23 @@ export const createApartmentRate = async (
     }
 
     const { apartmentId, startDate, endDate, price, capacity } = validation.data.body;
+    const utcStart = parseYMDToUTCDate(String(startDate).slice(0, 10));
+    const utcEnd = parseYMDToUTCDate(String(endDate).slice(0, 10));
 
     // 2. 🛡️ COLLISION INSPECTION LOOKUP:
     // Check if another configured rate block already maps over any slice of the chosen window
     const overlappingRate = await prisma.apartmentRate.findFirst({
       where: {
         apartmentId,
-        // ✅ ISPRAVLJENO: Koristimo stroge operatore (lt/gt) umesto inkluzivnih (lte/gte).
-        // Logika preklapanja glasi: (Postojeći_Start < Novi_End) AND (Postojeći_Kraj > Novi_Start).
-        // Ovo sprečava lažne greške (konflikte) kada se sezone nadovezuju dan za danom.
         capacity,
-        startDate: { lt: endDate },
-        endDate: { gt: startDate },
+        startDate: { lt: utcEnd },
+        endDate: { gt: utcStart },
       },
     });
 
     if (overlappingRate) {
-      const existingStart = overlappingRate.startDate.toISOString().split('T')[0];
-      const existingEnd = overlappingRate.endDate.toISOString().split('T')[0];
+      const existingStart = dateToYMD(overlappingRate.startDate);
+      const existingEnd = dateToYMD(overlappingRate.endDate);
 
       res.status(409).json({
         error: `Izabrani period se preklapa sa već postojećim cenovnikom [${existingStart} do ${existingEnd}] koji iznosi ${overlappingRate.price}€.`,
@@ -57,8 +57,8 @@ export const createApartmentRate = async (
     const newRate = await prisma.apartmentRate.create({
       data: {
         apartmentId,
-        startDate,
-        endDate,
+        startDate: utcStart,
+        endDate: utcEnd,
         price,
         capacity,
       },

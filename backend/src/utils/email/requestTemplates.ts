@@ -1,6 +1,7 @@
 import { RequestEmailData } from './types';
 import { calcNights, escapeHtml, formatDateSr } from './helpers';
 import { renderDetailsBox, renderEmailLayout } from './layout';
+import { CHECK_IN_TIME, CHECK_OUT_TIME } from '../../../../shared/index';
 
 // Faza 1: Verifikacija email adrese gosta (FLOW-01 ispravka)
 export function buildRequestReceivedHtml(data: RequestEmailData): string {
@@ -8,8 +9,8 @@ export function buildRequestReceivedHtml(data: RequestEmailData): string {
   const safeLink = data.verificationLink ? escapeHtml(data.verificationLink) : '#';
   const rows = [
     { label: '🏠 Apartman:', value: data.apartment.name },
-    { label: '📅 Dolazak:', value: formatDateSr(data.startDate) },
-    { label: '📅 Odlazak:', value: formatDateSr(data.endDate) },
+    { label: '📅 Prijava:', value: `${formatDateSr(data.startDate)} od ${CHECK_IN_TIME}h` },
+    { label: '📅 Odjava:', value: `${formatDateSr(data.endDate)} do ${CHECK_OUT_TIME}h` },
     { label: '🌙 Broj noći:', value: String(nights) },
   ];
 
@@ -54,8 +55,8 @@ export function buildRequestSubmittedHtml(data: RequestEmailData): string {
   const nights = calcNights(data.startDate, data.endDate);
   const rows = [
     { label: '🏠 Apartman:', value: data.apartment.name },
-    { label: '📅 Dolazak:', value: formatDateSr(data.startDate) },
-    { label: '📅 Odlazak:', value: formatDateSr(data.endDate) },
+    { label: '📅 Prijava:', value: `${formatDateSr(data.startDate)} od ${CHECK_IN_TIME}h` },
+    { label: '📅 Odjava:', value: `${formatDateSr(data.endDate)} do ${CHECK_OUT_TIME}h` },
     { label: '🌙 Broj noći:', value: String(nights) },
   ];
 
@@ -83,8 +84,8 @@ export function buildRequestSubmittedHtml(data: RequestEmailData): string {
 export function buildRequestRejectedHtml(data: RequestEmailData): string {
   const rows = [
     { label: '🏠 Apartman:', value: data.apartment.name },
-    { label: '📅 Dolazak:', value: formatDateSr(data.startDate) },
-    { label: '📅 Odlazak:', value: formatDateSr(data.endDate) },
+    { label: '📅 Prijava:', value: `${formatDateSr(data.startDate)} (${CHECK_IN_TIME}h)` },
+    { label: '📅 Odjava:', value: `${formatDateSr(data.endDate)} (${CHECK_OUT_TIME}h)` },
   ];
 
   return renderEmailLayout({
@@ -117,8 +118,8 @@ Apartman  : ${data.apartment.name}
 Gost      : ${data.guest}
 Email     : ${data.email}
 Telefon   : ${data.phone || 'Nije uneto'}
-Dolazak   : ${formatDateSr(data.startDate)}
-Odlazak   : ${formatDateSr(data.endDate)}
+Prijava   : ${formatDateSr(data.startDate)} (${CHECK_IN_TIME}h)
+Odjava    : ${formatDateSr(data.endDate)} (${CHECK_OUT_TIME}h)
 Noći      : ${nights}
 
 Prijavite se i idite na /admin/requests da odobrite ili odbijete zahtev.

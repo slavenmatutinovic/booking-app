@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getPendingRequests, approveBookingRequest, rejectBookingRequest } from '../api/bookings';
-import { fmtShort } from '../utils/dates';
+import { formatDisplayDate } from '../utils/dates';
 import { ReservationRequest } from '../../../shared/index';
 import { Link } from 'react-router-dom';
 
@@ -324,6 +324,14 @@ export function AdminDashboard() {
           <tbody>
             {requests.map((req) => {
               const countdown = getRemainingTimeLabel(req.expiresAt);
+              const startLabel = formatDisplayDate(String(req.startDate).slice(0, 10), {
+                day: 'numeric',
+                month: 'short',
+              });
+              const endLabel = formatDisplayDate(String(req.endDate).slice(0, 10), {
+                day: 'numeric',
+                month: 'short',
+              });
               return (
                 <tr
                   key={req.id}
@@ -340,7 +348,7 @@ export function AdminDashboard() {
                     </div>
                   </td>
                   <td style={{ padding: 12, fontWeight: 500 }}>
-                    {fmtShort(new Date(req.startDate))} {' → '} {fmtShort(new Date(req.endDate))}
+                    {startLabel} {' → '} {endLabel}
                   </td>
                   <td
                     style={{

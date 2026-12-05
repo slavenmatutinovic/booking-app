@@ -3,8 +3,8 @@ export interface BookingEmailData {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: Date;
-  endDate: Date;
+  startDate: string;
+  endDate: string;
   status: string;
   apartment: {
     id: string;
@@ -17,8 +17,8 @@ export interface RequestEmailData {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: Date;
-  endDate: Date;
+  startDate: string;
+  endDate: string;
   apartment: {
     id: string;
     name: string;

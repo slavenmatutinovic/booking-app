@@ -62,7 +62,7 @@ export const updateBooking = async (
   try {
     // Pokretanje interaktivne transakcije sa sirovim zaključavanjem redova
     const updatedBooking = await prisma.$transaction(
-      async (tx: ExtendedTransactionClient) => {
+      async (tx) => {
         // 1. Provera i zaključavanje reda rezervacije koju menjamo da niko drugi ne može da je modifikuje paralelno
         const bookingsForUpdate = await tx.$queryRaw<ApiBooking[]>`
         SELECT * FROM "Booking" WHERE id = ${id} FOR UPDATE
@@ -231,7 +231,7 @@ export const deleteBooking = async (
   try {
     // Pokrećemo transakciju i zaključavamo red kako bismo sprečili race condition tokom otkazivanja
     const cancelledBooking = await prisma.$transaction(
-      async (tx: ExtendedTransactionClient) => {
+      async (tx) => {
         // 1. Provera postojanja i zaključavanje reda rezervacije
         const bookingsForUpdate = await tx.$queryRaw<ApiBooking[]>`
         SELECT id, status FROM "Booking" WHERE id = ${safeId} FOR UPDATE

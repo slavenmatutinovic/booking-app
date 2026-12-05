@@ -1,43 +1,27 @@
-// =============================================================================
-// Okolina koda: Vrh datoteke i uvozi (backend/src/config/prisma.ts)
-// =============================================================================
 import { Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import { env } from './env';
 import { logger } from '../utils/logger';
+import { formatUTCDate } from '../../../shared/index';
 
 const globalForPrisma = globalThis as unknown as {
-  prisma: any;
+  prisma: ReturnType<typeof createExtendedPrismaClient> | undefined;
 };
 
-let prismaInstance: any;
-
-if (!globalForPrisma.prisma) {
-  const pool = new pg.Pool({
-    connectionString: env.DATABASE_URL,
-    max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 2000,
-  });
-
+function createExtendedPrismaClient(pool: pg.Pool) {
   const adapter = new PrismaPg(pool);
 
-  prismaInstance = new PrismaClient({
-    adapter: adapter,
-    // Logovanje prosleđujemo standardno na konzolu/logger samo za kritične greške baze
+  return new PrismaClient({
+    adapter,
     log: ['error'],
   }).$extends({
-    // Sloj 1: Automatizovano logovanje sporih upita u razvojnom okruženju
     query: {
       $allOperations(args) {
-        // Ako smo u development modu, mjerimo precizno vrijeme izvršavanja svake operacije
         if (env.NODE_ENV === 'development') {
           const start = performance.now();
-
           return args.query(args.args).then((result) => {
             const duration = performance.now() - start;
-            // Ako upit traje duže od 100 milisekundi, logger odmah ispaljuje upozorenje
             if (duration > 100) {
               logger.warn(
                 `⚠️ Spor upit unutar modela [${args.model}] — operacija [${args.operation}] trajala je ${duration.toFixed(1)}ms`,
@@ -46,11 +30,9 @@ if (!globalForPrisma.prisma) {
             return result;
           });
         }
-        // U produkciji samo propuštamo upit bez trošenja resursa na mjerenje performansi
         return args.query(args.args);
       },
     },
-    // Sloj 2: Tvoja omiljena transformacija podataka na nivou rezultata baze
     result: {
       apartmentRate: {
         price: {
@@ -62,26 +44,82 @@ if (!globalForPrisma.prisma) {
         startDate: {
           needs: { startDate: true },
           compute(rate: { startDate: Date }) {
-            if (!rate.startDate || isNaN(rate.startDate.getTime())) return '';
-            return rate.startDate.toISOString().split('T')[0];
+            return rate.startDate instanceof Date && !isNaN(rate.startDate.getTime())
+              ? formatUTCDate(rate.startDate)
+              : '';
           },
         },
         endDate: {
           needs: { endDate: true },
           compute(rate: { endDate: Date }) {
-            if (!rate.endDate || isNaN(rate.endDate.getTime())) return '';
-            return rate.endDate.toISOString().split('T')[0];
+            return rate.endDate instanceof Date && !isNaN(rate.endDate.getTime())
+              ? formatUTCDate(rate.endDate)
+              : '';
+          },
+        },
+      },
+      booking: {
+        totalPrice: {
+          needs: { totalPrice: true },
+          compute(b: { totalPrice: Prisma.Decimal }) {
+            return b.totalPrice ? Number(b.totalPrice) : 0;
+          },
+        },
+        startDate: {
+          needs: { startDate: true },
+          compute(b: { startDate: Date }) {
+            return b.startDate instanceof Date && !isNaN(b.startDate.getTime())
+              ? formatUTCDate(b.startDate)
+              : '';
+          },
+        },
+        endDate: {
+          needs: { endDate: true },
+          compute(b: { endDate: Date }) {
+            return b.endDate instanceof Date && !isNaN(b.endDate.getTime())
+              ? formatUTCDate(b.endDate)
+              : '';
+          },
+        },
+      },
+      reservationRequest: {
+        startDate: {
+          needs: { startDate: true },
+          compute(r: { startDate: Date }) {
+            return r.startDate instanceof Date && !isNaN(r.startDate.getTime())
+              ? formatUTCDate(r.startDate)
+              : '';
+          },
+        },
+        endDate: {
+          needs: { endDate: true },
+          compute(r: { endDate: Date }) {
+            return r.endDate instanceof Date && !isNaN(r.endDate.getTime())
+              ? formatUTCDate(r.endDate)
+              : '';
           },
         },
       },
     },
   });
+}
+
+let prismaInstance: ReturnType<typeof createExtendedPrismaClient>;
+
+if (!globalForPrisma.prisma) {
+  const pool = new pg.Pool({
+    connectionString: env.DATABASE_URL,
+    max: 10,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 2000,
+  });
+
+  prismaInstance = createExtendedPrismaClient(pool);
 
   if (env.NODE_ENV !== 'production') {
     globalForPrisma.prisma = prismaInstance;
   }
 
-  // Graceful shutdown logika za oslobađanje resursa pool-a i klijenta pri gašenju aplikacije
   process.on('SIGINT', async () => {
     logger.info('🛑 Zatvaranje konekcija...');
     await prismaInstance.$disconnect();
@@ -97,13 +135,13 @@ if (!globalForPrisma.prisma) {
   prismaInstance = globalForPrisma.prisma;
 }
 
-// =============================================================================
-// KONAČNO UKLOPENO I SIGURNO RJEŠENJE: Top-level izvoz proširenog klijenta
-// i njegovog strogog transakcijskog sučelja koji ne uzrokuju pogreške.
-// =============================================================================
-export const prisma = prismaInstance as typeof prismaInstance;
+export const prisma = prismaInstance;
 
-// Transakcijski klijent preuzima uobičajene modele, ali za apartmentRate koristi naš strogi transformirani oblik
-export type ExtendedTransactionClient = Omit<Prisma.TransactionClient, 'apartmentRate'> & {
+export type ExtendedTransactionClient = Omit<
+  Prisma.TransactionClient,
+  'apartmentRate' | 'booking' | 'reservationRequest'
+> & {
   apartmentRate: (typeof prisma)['apartmentRate'];
+  booking: (typeof prisma)['booking'];
+  reservationRequest: (typeof prisma)['reservationRequest'];
 };

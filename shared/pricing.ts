@@ -1,4 +1,5 @@
-import { ApartmentRateData, parseUTCDate } from './index';
+import { ApartmentRateData } from './index';
+import { parseYMDToUTCDate, dateToYMD, YMDString } from './dates';
 
 export interface CalculatePriceArgs {
   rates: ApartmentRateData[]; // Koristi se isključivo tvoj postojeći bazni interface
@@ -6,6 +7,16 @@ export interface CalculatePriceArgs {
   totalNights: number;
   bookingCapacity: number;
   returnBreakdown?: boolean;
+}
+
+/**
+ * Normalizuje YMD string (ili Date objekat) u UTC ponoć koristeći shared/dates.ts.
+ */
+function normalizeStartToUTCDate(input: string | Date): Date {
+  if (input instanceof Date) {
+    return parseYMDToUTCDate(dateToYMD(input));
+  }
+  return parseYMDToUTCDate(String(input).slice(0, 10));
 }
 
 /**
@@ -22,10 +33,10 @@ export function calculateStayPriceShared({
   | {
       totalPrice: number;
       averagePricePerNight: number;
-      breakdown: { dateStr: string; price: number }[];
+      breakdown: { dateStr: YMDString; price: number }[];
     } {
   let totalPrice = 0;
-  const breakdown: { dateStr: string; price: number }[] = [];
+  const breakdown: { dateStr: YMDString; price: number }[] = [];
 
   // ═════════════════════════════════════════════════════════════════════════
   // ✅ KORAK 1: PRE-FILTER & PRE-PARSE (Izvršava se SAMO JEDNOM)
@@ -37,29 +48,26 @@ export function calculateStayPriceShared({
     .filter((r) => Number(r.capacity) === Number(bookingCapacity))
     .map((r) => ({
       price: Number(r.price),
-      start: parseUTCDate(r.startDate).getTime(),
-      end: parseUTCDate(r.endDate).getTime(),
+      start: normalizeStartToUTCDate(r.startDate).getTime(),
+      end: normalizeStartToUTCDate(r.endDate).getTime(),
     }));
 
-  const baseDate = parseUTCDate(startDateInput);
+  const baseDate = normalizeStartToUTCDate(startDateInput);
 
   // ═════════════════════════════════════════════════════════════════════════
   // ✅ KORAK 2: BRZA ITERACIJA KROZ NOĆI
   // ═════════════════════════════════════════════════════════════════════════
 
   for (let i = 0; i < totalNights; i++) {
-    const currentNightTime = baseDate.getTime() + i * 24 * 60 * 60 * 1000;
+    const currentNightDate = new Date(baseDate.getTime() + i * 86_400_000);
+    const currentNightTime = currentNightDate.getTime();
 
-    // Brzi lookup: niz je sada mnogo manji (samo matching capacity) i nema parsiranja
     const matchingRate = parsedRates.find(
       (r) => currentNightTime >= r.start && currentNightTime < r.end,
     );
 
-    const currentNight = new Date(currentNightTime);
-    const year = currentNight.getUTCFullYear();
-    const month = String(currentNight.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(currentNight.getUTCDate()).padStart(2, '0');
-    const dateString = `${year}-${month}-${day}`;
+    const dateString = dateToYMD(currentNightDate);
+
     if (!matchingRate) {
       throw new Error(
         `PRICING_FAILED: Nedostaje cena za datum [${dateString}] i kapacitet [${bookingCapacity}].`,

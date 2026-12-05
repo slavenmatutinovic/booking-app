@@ -7,7 +7,7 @@ import type { AuthUser, ApartmentRateData } from '../../../shared/index';
 // Uvozimo unutrašnje UI tipove specifične za koordinaciju kalendarske mreže
 import type { SelData } from '../types/ui';
 // Pomoćna funkcija za formatiranje datuma u kratki, lokalizirani string (npr. DD.MM)
-import { fmtShort } from '../utils/dates';
+import { dateToYMD, formatDisplayDate } from '../utils/dates';
 // Pod-komponenta zadužena za dinamički prikaz strukture cijena po noćenjima unutar modala
 import { BookingPricePreview } from './BookingPricePreview';
 
@@ -165,6 +165,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   // Obrambeni osigurač: ako uvjeti nisu ispunjeni, prekidamo renderiranje i vraćamo prazno stablo
   if (!showModal || !selData) return null;
 
+  const startYMD = dateToYMD(selData.startDate);
+  const endYMD = dateToYMD(selData.endDate);
+
   // Reaktivni tekstualni natpisi koji se automatski prilagođavaju na temelju uloge prijavljenog korisnika
   const modalTitle = isAdmin ? 'Nova rezervacija' : 'Zahtev za rezervaciju';
   const buttonText = isAdmin ? 'Kreiraj rezervaciju' : 'Pošalji zahtev';
@@ -256,8 +259,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
           <div>
             <div className="modal-title">{modalTitle}</div>
             <div className="modal-subtitle">
-              {/* fmtShort pretvara sirovi datum u prepoznatljiv format npr. "15. Jun" */}
-              {fmtShort(selData.startDate)} {' → '} {fmtShort(selData.endDate)}
+              {formatDisplayDate(startYMD, { day: 'numeric', month: 'short' })} {' → '}{' '}
+              {formatDisplayDate(endYMD, { day: 'numeric', month: 'short' })}
               {' · '}
               {selData.totalDays} {selData.totalDays === 1 ? 'dan' : 'dana'}
             </div>
@@ -369,8 +372,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
         >
           <BookingPricePreview
             // Datume pretvaramo u ISOString standard kako bi zajednički algoritam imao fiksnu vremensku zonu
-            startDateInput={selData.startDate.toISOString()}
-            endDate={selData.endDate.toISOString()}
+            startDateInput={startYMD}
+            endDate={endYMD}
             rates={activeRates || []} // Siguran fallback u prazan niz kako pod-komponenta ne bi pukla
             bookingCapacity={localCapacity}
             // =============================================================================

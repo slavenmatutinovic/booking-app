@@ -1,100 +1,12 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-// npx prisma migrate dev --name add_token_version
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
-
 generator client {
   provider = "prisma-client-js"
-  previewFeatures = ["driverAdapters"] // 🚀 OBAVEZNO ZA PRISMA 7 LOCAL DB
 }
 
 datasource db {
   provider = "postgresql"
-  
- 
-}
- 
-
-
-model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  password  String
-  role      Role     @default(ADMIN)
-  createdAt DateTime @default(now())
-  tokenVersion Int      @default(0) // <--- DODAJTE OVO
 }
 
-model Apartment {
-  id       String    @id @default(cuid())
-  name     String    @unique 
-  description String? @db.Text
-  isDeleted   Boolean  @default(false)
-  deletedAt   DateTime?
-
-  rates     ApartmentRate[] 
-  bookings Booking[]
-  reservationRequests  ReservationRequest[]        
-
-   @@index([isDeleted])
-}
-
-model ApartmentRate {
-  id          String    @id @default(cuid())
-  apartmentId String
-  apartment   Apartment @relation(fields: [apartmentId], references: [id])
-  capacity    Int 
-  
-  startDate   DateTime  // When this seasonal rate starts (inclusive)
-  endDate     DateTime  // When this seasonal rate ends (inclusive)
-  price       Decimal   @db.Decimal(10, 2) // Nightly rate for this window
-
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-
-  @@index([apartmentId, startDate, endDate])
-}
-
-model Booking {
-  id          String        @id @default(cuid())
-  apartmentId String
-  guest       String
-  email       String
-  phone       String?
-  startDate   DateTime
-  endDate     DateTime
-  status      BookingStatus @default(CONFIRMED)
-  totalPrice  Decimal       @db.Decimal(10, 2)
-  capacity     Int         
-  createdAt   DateTime      @default(now())
-  apartment   Apartment     @relation(fields: [apartmentId], references: [id])
-  updatedAt   DateTime      @updatedAt  // DODATI
-  @@index([apartmentId])               // DODATI za performanse
-  @@index([apartmentId, startDate, endDate])  // Za kalendar pretragu
-  @@index([createdAt(sort: Desc)])
-}
-
-model ReservationRequest {
-  id          String        @id @default(cuid())
-  apartmentId String
-  guest       String
-  email       String
-  phone       String?
-  startDate   DateTime
-  endDate     DateTime
-  status      RequestStatus @default(PENDING_EMAIL)     
-  emailToken  String?       @unique         
-  expiresAt   DateTime      
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt  
-  apartment   Apartment     @relation(fields: [apartmentId], references: [id])
-
-  @@index([status, expiresAt])
-  @@map("reservation_requests")
-}
-
-enum Role {
+enum UserRole {
   ADMIN
   VIEWER
 }
@@ -102,7 +14,6 @@ enum Role {
 enum BookingStatus {
   CONFIRMED
   CANCELLED
-  
 }
 
 enum RequestStatus {
@@ -111,4 +22,76 @@ enum RequestStatus {
   APPROVED
   REJECTED
   EXPIRED
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  password     String
+  role         UserRole @default(VIEWER)
+  tokenVersion Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
+}
+
+model Apartment {
+  id          String               @id @default(cuid())
+  name        String               @unique
+  description String               @default("")
+  isDeleted   Boolean              @default(false)
+  deletedAt   DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  bookings    Booking[]
+  requests    ReservationRequest[]
+  rates       ApartmentRate[]
+}
+
+model Booking {
+  id          String        @id @default(cuid())
+  apartmentId String
+  apartment   Apartment     @relation(fields: [apartmentId], references: [id])
+  guest       String
+  email       String
+  phone       String?
+  startDate   DateTime      @db.Date
+  endDate     DateTime      @db.Date
+  status      BookingStatus @default(CONFIRMED)
+  totalPrice  Decimal       @default(0) @db.Decimal(10, 2)
+  capacity    Int           @default(2)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([apartmentId, status, startDate, endDate])
+}
+
+model ReservationRequest {
+  id          String        @id @default(cuid())
+  apartmentId String
+  apartment   Apartment     @relation(fields: [apartmentId], references: [id])
+  guest       String
+  email       String
+  phone       String?
+  startDate   DateTime      @db.Date
+  endDate     DateTime      @db.Date
+  capacity    Int           @default(2)
+  status      RequestStatus @default(PENDING_EMAIL)
+  emailToken  String?       @unique
+  expiresAt   DateTime
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([apartmentId, status])
+}
+
+model ApartmentRate {
+  id          String    @id @default(cuid())
+  apartmentId String
+  apartment   Apartment @relation(fields: [apartmentId], references: [id], onDelete: Cascade)
+  startDate   DateTime  @db.Date
+  endDate     DateTime  @db.Date
+  price       Decimal   @db.Decimal(10, 2)
+  capacity    Int       @default(2)
+
+  @@index([apartmentId, capacity, startDate, endDate])
 }

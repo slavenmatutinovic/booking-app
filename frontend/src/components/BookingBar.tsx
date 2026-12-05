@@ -3,7 +3,7 @@
 import { memo } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
 import type { FrontendBooking, DraggingState } from '../types/ui';
-import { parseDateStr, fmtShort } from '../utils/dates';
+import { parseYMDToUTCDate, formatDisplayDate } from '../utils/dates';
 
 // =============================================================================
 // 💬 BookingTooltip — izdvojen za preglednost
@@ -16,25 +16,27 @@ interface BookingTooltipProps {
 }
 
 function BookingTooltip({ b, showGuestDetails, canEdit }: BookingTooltipProps) {
+  const startLabel = formatDisplayDate(b.start, { day: 'numeric', month: 'short' });
+  const endLabel = formatDisplayDate(b.end, { day: 'numeric', month: 'short' });
   if (!showGuestDetails) {
     return (
       <div className="tooltip" role="tooltip">
         <div className="tooltip-title">Zauzeto</div>
         <div className="tooltip-dates">
-          {fmtShort(parseDateStr(b.start))} {' → '} {fmtShort(parseDateStr(b.end))}
+          {startLabel} {' → '} {endLabel}
         </div>
       </div>
     );
   }
 
   // Računamo broj dana bez mutacije i na tipski bezbedan način
-  const totalDays = differenceInCalendarDays(parseDateStr(b.end), parseDateStr(b.start)) + 1;
-
+  const totalDays =
+    differenceInCalendarDays(parseYMDToUTCDate(b.end), parseYMDToUTCDate(b.start)) + 1;
   return (
     <div className="tooltip" role="tooltip">
       <div className="tooltip-title">{b.guest}</div>
       <div className="tooltip-dates">
-        {fmtShort(parseDateStr(b.start))} {' → '} {fmtShort(parseDateStr(b.end))}
+        {startLabel} {' → '} {endLabel}
       </div>
       <div className="tooltip-days">{totalDays} dana</div>
       {canEdit && (
@@ -115,8 +117,8 @@ const BookingBarComponent = ({
       bookingId: b.id,
       apartmentId: b.apartmentId,
       startX: e.clientX,
-      originalStart: parseDateStr(b.start),
-      originalEnd: parseDateStr(b.end),
+      originalStart: parseYMDToUTCDate(b.start),
+      originalEnd: parseYMDToUTCDate(b.end),
       currentStartStr: b.start, // Početni datum kao string
       currentEndStr: b.end, // Krajnji datum kao string
       currentLivePrice: Number(b.totalPrice),

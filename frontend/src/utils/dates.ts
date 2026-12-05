@@ -1,60 +1,88 @@
-// =============================================================================
-// 📅 frontend/src/utils/dates.ts (Optimizovano pomoću date-fns)
-// =============================================================================
-/**
- * Bezbedno parsira "YYYY-MM-DD" string u Date objekat postavljen na čistu UTC ponoć.
- * ✅ Gwarantuje 100% konzistentno ponašanje u browseru bez timezone pomeranja!
- */
+// DODATO (PL-04, PL-05, PL-12): Brendirani tip garantuje da funkcije primaju validiran YYYY-MM-DD format
+export type YMDString = string & { readonly __brand: 'YMDString' };
 
-import { format, isToday as dateFnsIsToday } from 'date-fns';
-import { sr } from 'date-fns/locale';
-import { parseUTCDate } from '../../../shared/index';
+const YMD_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MS_PER_DAY = 86_400_000;
 
-export const parseDateStr = (dateInput: string | Date | undefined | null): Date =>
-  parseUTCDate(dateInput);
+// DODATO (PL-04, PL-18): Centralna konfiguracija vremenske zone objekta i vremena smene gostiju
+export const DEFAULT_PROPERTY_TIMEZONE = 'Europe/Belgrade';
+export const DEFAULT_CHECK_IN_TIME = '14:00';
+export const DEFAULT_CHECK_OUT_TIME = '10:00';
 
-/**
- * Formatira Date objekat nazad u čisti "YYYY-MM-DD" string izvlačeći isključivo UTC komponente.
- * ✅ Bezbedno od letnjeg/zimskog pomeranja vremena (DST-safe) prilikom slanja na API.
- */
-export function formatDate(date: Date): string {
-  if (!(date instanceof Date) || isNaN(date.getTime())) {
-    return '';
+// DODATO: Strogo parsira YYYY-MM-DD u UTC ponoć i odbija kalendarski nepostojeće datume (npr. 2027-02-31)
+export function parseYMDToUTCDate(ymd: string): Date {
+  const match = YMD_REGEX.exec(ymd);
+  if (!match) {
+    throw new Error(`Neispravan format datuma: ${ymd}`);
   }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
 
-  // 🔒 Koristimo strict UTC gettere umesto lokalnih metoda da zaustavimo BUG-17
-  const year = date.getUTCFullYear();
-  const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(date.getUTCDate()).padStart(2, '0');
-
-  return `${year}-${month}-${day}`;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    throw new Error(`Kalendarski nepostojeći datum: ${ymd}`);
+  }
+  return date;
 }
 
-// Pomoćna funkcija: Bezbedno čupa YYYY-MM-DD deo iz datuma
-export function cleanDateToIsoString(input: Date | string): string {
-  if (typeof input === 'string') {
-    // Ako je već ISO string ili sadrži vremensku zonu, izolujemo samo YYYY-MM-DD deo
-    const cleanStr = input.split('T')[0] ?? '';
-    // Ako string odgovara YYYY-MM-DD formatu, vraćamo ga direktno bez parsiranja
-    if (/^\d{4}-\d{2}-\d{2}$/.test(cleanStr)) {
-      return cleanStr;
-    }
-    const parsed = parseDateStr(cleanStr);
-    const year = parsed.getUTCFullYear();
-    const month = String(parsed.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(parsed.getUTCDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+// DODATO: Bezbedna boolean provera validnosti YYYY-MM-DD stringa bez bacanja izuzetaka
+export function isValidYMD(ymd: string): boolean {
+  try {
+    parseYMDToUTCDate(ymd);
+    return true;
+  } catch {
+    return false;
   }
-
-  const year = input.getUTCFullYear();
-  const month = String(input.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(input.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
 }
 
-// Re-eksportovanje vizuelnih date-fns funkcija za očuvanje kompatibilnosti ostatka aplikacije
-export const isToday = (d: Date): boolean => dateFnsIsToday(d);
-export const fmtDay = (d: Date): string => format(d, 'd');
-export const fmtDayShort = (d: Date): string => format(d, 'EEE', { locale: sr });
-export const fmtMonthYear = (d: Date): string => format(d, 'MMMM yyyy', { locale: sr });
-export const fmtShort = (d: Date): string => format(d, 'd MMM', { locale: sr });
+// DODATO: Konvertuje Date objekat (npr. iz Prisma @db.Date kolone) u YYYY-MM-DD string
+export function dateToYMD(date: Date): YMDString {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) {
+    throw new Error('Nevalidan Date objekat za konverziju u YMD.');
+  }
+  return date.toISOString().slice(0, 10) as YMDString;
+}
+
+// DODATO (PL-05): Računa broj noćenja između dva YYYY-MM-DD stringa (imuno na DST promene)
+export function nightsBetween(startYMD: string, endYMD: string): number {
+  const startMs = parseYMDToUTCDate(startYMD).getTime();
+  const endMs = parseYMDToUTCDate(endYMD).getTime();
+  return Math.round((endMs - startMs) / MS_PER_DAY);
+}
+
+// DODATO (PL-04): Vraća današnji kalendarski datum (YYYY-MM-DD) u vremenskoj zoni objekta
+export function todayYMD(
+  timeZone: string = DEFAULT_PROPERTY_TIMEZONE,
+  now: Date = new Date(),
+): YMDString {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now) as YMDString;
+}
+
+// DODATO: Dodaje ili oduzima N kalendarskih dana na YYYY-MM-DD string bez lokalnih timezone grešaka
+export function addDaysYMD(ymd: string, days: number): YMDString {
+  const d = parseYMDToUTCDate(ymd);
+  d.setUTCDate(d.getUTCDate() + days);
+  return dateToYMD(d);
+}
+
+// DODATO (PL-16): Formatira YYYY-MM-DD za prikaz korisniku i u mejlovima isključivo na srpskoj latinici
+export function formatDisplayDate(
+  ymd: string,
+  options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' },
+): string {
+  const date = parseYMDToUTCDate(ymd);
+  return new Intl.DateTimeFormat('sr-Latn-RS', {
+    timeZone: 'UTC',
+    ...options,
+  }).format(date);
+}

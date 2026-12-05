@@ -1,65 +1,42 @@
-// =============================================================================
-// 🪝 frontend/src/hooks/useCalendarData.ts
-// =============================================================================
-//
-// Odgovornosti:
-//   1. Paralelno učitava apartmane i rezervacije (Promise.all)
-//   2. Konvertuje ApiBooking → FrontendBooking
-//   4. Računa statistike (stats)
-//   5. Izlaže createBooking, deleteBooking, handleLogoutClick akcije
-//
-// Razdvojen od useCalendarLayout — svaki hook ima jednu odgovornost.
-// =============================================================================
-
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
-
 import type { Apartment, ApiBooking } from '../../../shared/index';
 import { PALETTE } from '../../../shared/index';
+
 import type { FrontendBooking, SelData, BookingStylesMap, Stats } from '../types/ui';
-
 import { getApartments } from '../api/apartments';
-import { getBookings } from '../api/bookings';
+import { getBookings, createBookingApi } from '../api/bookings';
 import { executeDeleteBooking, executeLogout, executeMoveBooking } from './calendarActions';
-import { createBookingApi } from '../api/bookings';
 import { remoteLogger } from '../utils/remoteLogger';
-import { parseDateStr } from '../utils/dates';
-
-// =============================================================================
-// 📐 HELPER — bookingStyle kalkulacija (van hooka, ne uzrokuje re-render)
-// =============================================================================
+import { parseYMDToUTCDate, dateToYMD, addDaysYMD } from '../utils/dates';
 
 function calcBookingStyle(
   b: FrontendBooking,
   days: Date[],
   dayW: number,
 ): { left: number; width: number } | null {
-  const s = parseDateStr(b.start);
-  const e = parseDateStr(b.end);
-  const first = days[0];
-  const last = days[days.length - 1];
+  const s = parseYMDToUTCDate(b.start);
+  const e = parseYMDToUTCDate(b.end);
+  const rawFirst = days[0];
+  const rawLast = days[days.length - 1];
+  if (!rawFirst || !rawLast) return null;
+
+  const first = parseYMDToUTCDate(dateToYMD(rawFirst));
+  const last = parseYMDToUTCDate(dateToYMD(rawLast));
+
   const cs = s < first ? first : s;
   const ce = e > last ? last : e;
   if (cs > last || ce < first) return null;
+
   const startIdx = differenceInCalendarDays(cs, first);
   const span = differenceInCalendarDays(ce, cs) + 1;
-
-  // 🔒 VIZUELNO HOTELSKO PRAVILO (Pomeranje za pola ćelije)
-  // Širina jedne ćelije je npr. 40px. Polovina je 20px.
   const halfCell = dayW / 2;
-
-  // Traka vizuelno ne kreće od same ivice dana, već se pomera udesno za pola dana (Check-in od 14h)
   const leftPosition = startIdx * dayW + halfCell;
-
-  // Širina trake se smanjuje za širinu jednog celog dana (jer prva i poslednja ćelija dele po polovinu)
   const visualWidth = span * dayW - dayW;
   return { left: leftPosition, width: visualWidth };
 }
 
-// =============================================================================
-// 📋 HOOK PROPS
-// =============================================================================
-
+// Postojeći interface zadržan bez dodavanja novih
 interface UseCalendarDataProps {
   days: Date[];
   dayW: number;
@@ -68,15 +45,10 @@ interface UseCalendarDataProps {
   onLogout: () => void;
 }
 
-// =============================================================================
-// 🪝 HOOK
-// =============================================================================
-
 export function useCalendarData({
   days,
   dayW,
   startDate,
-
   canEdit,
   onLogout,
 }: UseCalendarDataProps) {
@@ -84,84 +56,72 @@ export function useCalendarData({
   const [error, setError] = useState<string | null>(null);
   const [apartments, setApartments] = useState<Apartment[]>([]);
   const [bookings, setBookings] = useState<FrontendBooking[]>([]);
-
   const [bookingError, setBookingError] = useState<string | null>(null);
-
   const [isDeleting, setIsDeleting] = useState(false);
-
   const [isCreating, setIsCreating] = useState(false);
 
-  const referenceDate = new Date(startDate);
-
-  const ms = new Date(
-    Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), 1, 0, 0, 0, 0),
-  );
-
-  // Poslednji dan u mesecu (dan 0 sledećeg meseca) tačno u 23:59:59.999 UTC
-  const me = new Date(
-    Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth() + 1, 0, 23, 59, 59, 999),
-  );
-
-  const startMonthStr = `${ms.getUTCFullYear()}-${String(ms.getUTCMonth() + 1).padStart(2, '0')}`;
-  const endMonthStr = `${me.getUTCFullYear()}-${String(me.getUTCMonth() + 1).padStart(2, '0')}`;
+  // IZMENJENO (PL-03 / DATE-03): Računanje vidljivog prozora [fromYMD, toYMD) na osnovu prikazanih dana u kalendaru,
+  // umesto fiksnog jednog meseca (rešava nestajanje rezervacija na prelazu meseci i pri drag & drop-u)
+  const firstVisibleDay = days[0] ?? startDate;
+  const lastVisibleDay = days[days.length - 1] ?? startDate;
+  const fromYMD = dateToYMD(firstVisibleDay);
+  const toYMD = addDaysYMD(dateToYMD(lastVisibleDay), 1);
 
   const refreshCalendarData = useCallback(
     async (cancelledRef: { current: boolean }): Promise<void> => {
       try {
         setLoading(true);
         setError(null);
-
+        // IZMENJENO: Šalje from i to (poluotvoreni interval) umesto startMonth i endMonth
         const [aptData, firstPageEnvelope] = await Promise.all([
           getApartments(),
           getBookings({
-            startMonth: startMonthStr,
-            endMonth: endMonthStr,
+            from: fromYMD,
+            to: toYMD,
             limit: 500,
-            cursor: undefined,
           }),
         ]);
         if (cancelledRef.current) return;
 
-        let rawBookings = firstPageEnvelope?.bookings || [];
+        let rawBookings: ApiBooking[] = firstPageEnvelope?.bookings || [];
         let nextCursor = firstPageEnvelope?.nextCursor;
 
-        // Paginacioni krug za povlačenje svih stranica rezervacija
         while (nextCursor && !cancelledRef.current) {
           const nextPageEnvelope = await getBookings({
-            startMonth: startMonthStr,
-            endMonth: endMonthStr,
+            from: fromYMD,
+            to: toYMD,
             cursor: nextCursor,
             limit: 500,
           });
-
           if (nextPageEnvelope?.bookings) {
             rawBookings = [...rawBookings, ...nextPageEnvelope.bookings];
           }
           nextCursor = nextPageEnvelope?.nextCursor;
         }
-
         if (cancelledRef.current) return;
 
-        const sortedRawBookings = [...(rawBookings as ApiBooking[])].sort(
-          (a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime(),
+        // IZMENJENO: Sortiranje po YYYY-MM-DD stringovima umesto parsiranja Date objekata
+        const sortedRawBookings = [...rawBookings].sort((a, b) =>
+          a.startDate.localeCompare(b.startDate),
         );
 
         const apartmentColorCounters = new Map<string, number>();
-
         const formattedBookings: FrontendBooking[] = sortedRawBookings.map((b) => {
           const currentColorIdx = apartmentColorCounters.get(b.apartmentId) ?? 0;
           apartmentColorCounters.set(b.apartmentId, currentColorIdx + 1);
+          const color = PALETTE[currentColorIdx % PALETTE.length] ?? '#4f46e5';
 
           return {
             id: b.id,
             apartmentId: b.apartmentId,
-            start: b.startDate ? b.startDate.split('T')[0] : '',
-            end: b.endDate ? b.endDate.split('T')[0] : '',
+            // IZMENJENO: Server sada uvek vraća čist YYYY-MM-DD format
+            start: b.startDate.slice(0, 10),
+            end: b.endDate.slice(0, 10),
             guest: b.guest || 'Gost',
             email: b.email,
-            phone: b.phone,
-            color: PALETTE[currentColorIdx % PALETTE.length],
-            totalPrice: b.totalPrice,
+            phone: b.phone ?? null,
+            color,
+            totalPrice: Number(b.totalPrice),
             capacity: b.capacity,
           };
         });
@@ -175,28 +135,22 @@ export function useCalendarData({
       } finally {
         if (!cancelledRef.current) setLoading(false);
       }
-      // ✅ DODATE SVE ZAVISNOSTI: Sve funkcije i promenljive koje kôd koristi unutra
     },
-    [startMonthStr, endMonthStr, setLoading, setError, setApartments, setBookings],
+    [fromYMD, toYMD],
   );
-  // ── Fetch pri montiravanju ─────────────────────────────────────────────────
+
   useEffect(() => {
     const status = { current: false };
-
     Promise.resolve().then(() => {
       if (!status.current) {
-        refreshCalendarData(status);
+        void refreshCalendarData(status);
       }
     });
-
     return () => {
       status.current = true;
     };
   }, [refreshCalendarData]);
 
-  // ── Memoizovane kalkulacije ────────────────────────────────────────────────
-
-  /** bookingId → {left, width} u px */
   const bookingStyles = useMemo<BookingStylesMap>(() => {
     const map: BookingStylesMap = {};
     bookings.forEach((b) => {
@@ -206,7 +160,6 @@ export function useCalendarData({
     return map;
   }, [bookings, days, dayW]);
 
-  /** Statistike popunjenosti za tekući mesec */
   const stats = useMemo<Stats>(() => {
     const referenceDate = new Date(startDate);
     const ms = new Date(
@@ -215,36 +168,28 @@ export function useCalendarData({
     const me = new Date(
       Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth() + 1, 0, 23, 59, 59, 999),
     );
-
     const monthBookings = bookings.filter((b) => {
-      const s = parseDateStr(b.start),
-        e = parseDateStr(b.end);
+      const s = parseYMDToUTCDate(b.start);
+      const e = parseYMDToUTCDate(b.end);
       return s <= me && e >= ms;
     });
-
     const totalDays = monthBookings.reduce((sum, b) => {
-      const s = parseDateStr(b.start),
-        e = parseDateStr(b.end);
+      const s = parseYMDToUTCDate(b.start);
+      const e = parseYMDToUTCDate(b.end);
       const cs = s < ms ? ms : s;
       const ce = e > me ? me : e;
-
       const diffTime = Math.abs(ce.getTime() - cs.getTime());
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-
       return sum + diffDays;
     }, 0);
-
     const daysInMonth = me.getUTCDate();
     const safeApartmentsCount = apartments?.length || 0;
     const totalSlots = daysInMonth * safeApartmentsCount;
-
     return {
       count: monthBookings.length,
       occupancy: totalSlots > 0 ? Math.round((totalDays / totalSlots) * 100) : 0,
     };
   }, [bookings, startDate, apartments]);
-
-  // ── Akcije ────────────────────────────────────────────────────────────────
 
   const createBooking = useCallback(
     async (
@@ -254,12 +199,17 @@ export function useCalendarData({
     ): Promise<void> => {
       if (!selData) throw new Error('Nije odabran period na kalendaru.');
       try {
-        const stringStartDate = selData.startDate.toISOString().split('T')[0];
-        const stringEndDate = selData.endDate.toISOString().split('T')[0];
+        // IZMENJENO (DATE-08): Korišćenje formatDate umesto toISOString().split('T')[0] (sprečava UTC pomeraj za 1 dan unazad)
+        const stringStartDate =
+          selData.startDate instanceof Date
+            ? dateToYMD(selData.startDate)
+            : String(selData.startDate).slice(0, 10);
+        const stringEndDate =
+          selData.endDate instanceof Date
+            ? dateToYMD(selData.endDate)
+            : String(selData.endDate).slice(0, 10);
+        setIsCreating(true);
 
-        setIsCreating(true); // 🟢 Početak učitavanja
-
-        // Pozivamo našu ispravno uvezenu funkciju koja sada radi besprijekorno u runtime-u
         const newBookingFromServer = await createBookingApi({
           apartmentId: selData.aptId,
           guest: formData.guestName,
@@ -268,49 +218,48 @@ export function useCalendarData({
           capacity: formData.capacity,
           startDate: stringStartDate,
           endDate: stringEndDate,
-          totalPrice: totalPrice,
+          totalPrice,
         });
 
+        // IZMENJENO: Strogo tipizirano mapiranje bez "as unknown as FrontendBooking"
         const synchronizedBooking: FrontendBooking = {
-          ...newBookingFromServer,
-          start: stringStartDate,
-          end: stringEndDate,
+          id: newBookingFromServer.id,
+          apartmentId: newBookingFromServer.apartmentId,
+          guest: newBookingFromServer.guest,
+          email: newBookingFromServer.email,
+          phone: newBookingFromServer.phone ?? null,
+          totalPrice: Number(newBookingFromServer.totalPrice),
+          capacity: newBookingFromServer.capacity,
+          start: newBookingFromServer.startDate.slice(0, 10),
+          end: newBookingFromServer.endDate.slice(0, 10),
           color: '#3b82f6',
           isOptimistic: false,
-        } as unknown as FrontendBooking;
-
+        };
         setBookings((prev) => [...prev, synchronizedBooking]);
       } finally {
-        setIsCreating(false); // 🔴 Kraj učitavanja (izvršava se i ako dođe do greške)
+        setIsCreating(false);
       }
     },
-    [setBookings],
+    [],
   );
 
   const updateBooking = useCallback(
     async (bookingId: string, payload: { startDate: string; endDate: string }) => {
-      // Pronalazimo originalnu rezervaciju u trenutnom stanju kako bismo obezbedili fallback podatke za rollback
       const currentBooking = bookings.find((b) => b.id === bookingId);
       if (!currentBooking) return;
-
       setBookingError(null);
+      const newStartDay = payload.startDate.slice(0, 10);
+      const newEndDay = payload.endDate.slice(0, 10);
 
-      // Izdvajamo samo YYYY-MM-DD deo iz ISO stringa koji stiže iz kuke za potrebe klijentskog stanja
-      const newStartDay = payload.startDate.split('T')[0];
-      const newEndDay = payload.endDate.split('T')[0];
-
-      // Prvo radimo optimistično ažuriranje na klijentu (instant vizuelni efekat)
       setBookings((prev) =>
         prev.map((b) => (b.id === bookingId ? { ...b, start: newStartDay, end: newEndDay } : b)),
       );
 
       try {
-        // Pozivamo tvoju akciju iz calendarActions.ts koja komunicira sa API-jem
-        await executeMoveBooking(bookingId, payload.startDate, payload.endDate, setBookings, {
+        await executeMoveBooking(bookingId, newStartDay, newEndDay, setBookings, {
           originalStart: currentBooking.start,
           originalEnd: currentBooking.end,
         });
-
         remoteLogger({
           level: 'info',
           message: 'Rezervacija uspešno pomerena i sinhronizovana.',
@@ -321,13 +270,13 @@ export function useCalendarData({
         setBookingError(msg);
         remoteLogger({
           level: 'error',
-          message: 'Neuspešno mrežni sinhronizacija pomeranja',
+          message: 'Neuspešna mrežna sinhronizacija pomeranja',
           errorDetails: { bookingId, msg },
         });
-        throw err; // Propagiramo grešku kako bi useDragDrop kuka očistila efekte
+        throw err;
       }
     },
-    [bookings], // Zavisi od trenutnog niza bookings kako bismo očitali stare datume pre izmene
+    [bookings],
   );
 
   const deleteBooking = useCallback(

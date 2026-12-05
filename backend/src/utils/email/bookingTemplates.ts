@@ -1,13 +1,20 @@
 import { BookingEmailData } from './types';
 import { calcNights, escapeHtml, formatDateSr } from './helpers';
 import { renderDetailsBox, renderEmailLayout } from './layout';
+import { CHECK_IN_TIME, CHECK_OUT_TIME } from '../../../../shared/index';
 
 export function buildConfirmationEmailHtml(data: BookingEmailData): string {
   const nights = calcNights(data.startDate, data.endDate);
   const rows = [
     { label: '🏠 Apartman:', value: data.apartment.name },
-    { label: '📅 Dolazak:', value: formatDateSr(data.startDate) },
-    { label: '📅 Odlazak:', value: formatDateSr(data.endDate) },
+    {
+      label: '📅 Prijava (Check-in):',
+      value: `${formatDateSr(data.startDate)} od ${CHECK_IN_TIME}h`,
+    },
+    {
+      label: '📅 Odjava (Check-out):',
+      value: `${formatDateSr(data.endDate)} do ${CHECK_OUT_TIME}h`,
+    },
     { label: '🌙 Broj noći:', value: String(nights) },
   ];
 
@@ -39,8 +46,8 @@ export function buildConfirmationEmailHtml(data: BookingEmailData): string {
 export function buildCancellationEmailHtml(data: BookingEmailData): string {
   const rows = [
     { label: '🏠 Apartman:', value: data.apartment.name },
-    { label: '📅 Dolazak:', value: formatDateSr(data.startDate) },
-    { label: '📅 Odlazak:', value: formatDateSr(data.endDate) },
+    { label: '📅 Prijava:', value: `${formatDateSr(data.startDate)} (${CHECK_IN_TIME}h)` },
+    { label: '📅 Odjava:', value: `${formatDateSr(data.endDate)} (${CHECK_OUT_TIME}h)` },
   ];
 
   return renderEmailLayout({
@@ -68,8 +75,8 @@ export function buildModificationEmailHtml(data: BookingEmailData): string {
   const nights = calcNights(data.startDate, data.endDate);
   const rows = [
     { label: '🏠 Apartman:', value: data.apartment.name },
-    { label: '📅 Novi dolazak:', value: formatDateSr(data.startDate) },
-    { label: '📅 Novi odlazak:', value: formatDateSr(data.endDate) },
+    { label: '📅 Nova prijava:', value: `${formatDateSr(data.startDate)} od ${CHECK_IN_TIME}h` },
+    { label: '📅 Nova odjava:', value: `${formatDateSr(data.endDate)} do ${CHECK_OUT_TIME}h` },
     { label: '🌙 Broj noći:', value: String(nights) },
   ];
 
@@ -103,8 +110,8 @@ Apartman  : ${data.apartment.name}
 Gost      : ${data.guest}
 Email     : ${data.email}
 Telefon   : ${data.phone || 'Nije uneto'}
-Dolazak   : ${formatDateSr(data.startDate)}
-Odlazak   : ${formatDateSr(data.endDate)}
+Prijava   : ${formatDateSr(data.startDate)} (${CHECK_IN_TIME}h)
+Odjava    : ${formatDateSr(data.endDate)} (${CHECK_OUT_TIME}h)
 Noći      : ${nights}
 Status    : ${data.status}
   `.trim();

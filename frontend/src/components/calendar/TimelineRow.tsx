@@ -19,8 +19,7 @@ import type {
   BookingStylesMap,
 } from '../../types/ui';
 import { BookingBar } from '../BookingBar';
-import { formatDate, isToday as dateIsToday } from '../../utils/dates';
-import { startOfDay } from 'date-fns';
+import { dateToYMD, todayYMD } from '../../utils/dates';
 
 // =============================================================================
 // 📋 PROPS (Potpuno usklađeni i očišćeni od prop-drilling tereta)
@@ -71,12 +70,12 @@ function TimelineRowComponent({
   deleteBooking,
   isDeleting,
 }: TimelineRowProps) {
-  const today = startOfDay(new Date());
+  const currentTodayYMD = todayYMD();
 
   const dateStrCache = useMemo(() => {
     const cache = new Map<number, string>();
     days.forEach((d, i) => {
-      cache.set(i, formatDate(d));
+      cache.set(i, dateToYMD(d));
     });
     return cache;
   }, [days]); // ← Samo kada se promeni days niz
@@ -104,8 +103,6 @@ function TimelineRowComponent({
     },
     [bookings, dateStrCache],
   );
-
-  const isPastDate = (date: Date) => date < today;
 
   /**
    * Provjera da li se opseg [i0, i1] može selektovati (sve ćelije slobodne).
@@ -156,11 +153,11 @@ function TimelineRowComponent({
     <div className="row">
       {/* ── Ćelije ────────────────────────────────────────────────────── */}
       <div className="row-cells">
-        {days.map((day, i) => {
+        {days.map((_, i) => {
           const dateStr = dateStrCache.get(i) || '';
           const isSolidOcc = isSolidOccupied(i);
-          const isPast = isPastDate(day);
-          const isT = dateIsToday(day);
+          const isPast = dateStr !== '' && dateStr < currentTodayYMD;
+          const isT = dateStr !== '' && dateStr === currentTodayYMD;
 
           const isCheckOutDay = checkoutDaysSet.has(dateStr);
           const blocked = (isSolidOcc && !isCheckOutDay) || isPast;

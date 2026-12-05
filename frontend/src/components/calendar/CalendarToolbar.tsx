@@ -14,7 +14,7 @@ import { addMonths, addWeeks, startOfDay } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import type { AuthUser } from '../../../../shared/index';
 import type { Stats } from '../../types/ui';
-import { fmtMonthYear } from '../../utils/dates';
+import { dateToYMD, formatDisplayDate } from '../../utils/dates';
 
 // =============================================================================
 // 📊 StatPill — mala statistička "pilula"
@@ -84,7 +84,10 @@ export function CalendarToolbar({
         ← Nedelja
       </button>
 
-      <span className="month-label">{fmtMonthYear(startDate)}</span>
+      <span className="month-label">
+        {' '}
+        {formatDisplayDate(dateToYMD(startDate), { month: 'long', year: 'numeric' })}
+      </span>
 
       <button
         className="btn"

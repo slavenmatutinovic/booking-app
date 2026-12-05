@@ -1,12 +1,16 @@
 // backend/src/controllers/adminRequests.controller.ts
 
 import { Request, Response, NextFunction } from 'express';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { fireAndForget, logger } from '../utils/logger';
 import { ApiError } from '@shared/index';
 import { appCache, CACHE_KEYS } from '../utils/cache';
 import { sendRequestRejectedToGuest } from '../utils/emailService';
 
+type PendingRequestWithApartment = Prisma.ReservationRequestGetPayload<{
+  include: { apartment: { select: { id: true; name: true } } };
+}>;
 /**
  * GET /api/bookings/requests/pending
  * 🔑 ADMIN-ONLY: Vraća listu svih aktivnih zahteva gostiju na čekanju
@@ -20,22 +24,18 @@ export const getPendingRequests = async (
     { adminId: req.user?.userId },
     '📋 GET /api/bookings/requests/pending — Admin panel',
   );
-
   try {
-    // 1. Čitamo keš ključ 'requests:pending'
-    const cachedRequests = appCache.get(CACHE_KEYS.PENDING_REQUESTS);
+    const cachedRequests = appCache.get<PendingRequestWithApartment[]>(CACHE_KEYS.PENDING_REQUESTS);
     if (cachedRequests) {
       res.json(cachedRequests);
       return;
     }
-    // 2. Ako nema u kešu, čitamo iz baze sve zahteve sa statusom na čekanju
     const requests = await prisma.reservationRequest.findMany({
       where: { status: 'PENDING_APPROVAL' },
       include: { apartment: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'desc' },
     });
-    // 3. 🎯 PUNJENJE KEŠA: Upisujemo listu zahteva u keš
-    appCache.set(CACHE_KEYS.PENDING_REQUESTS, requests, 300); // 5 minuta (300 sekundi)
+    appCache.set(CACHE_KEYS.PENDING_REQUESTS, requests, 300);
     res.json(requests);
   } catch (error) {
     logger.error({ err: error }, '❌ getPendingRequests — greška pri listanju zahteva');
@@ -54,7 +54,6 @@ export const rejectRequest = async (
 ): Promise<void> => {
   const { id } = req.params;
   logger.info({ requestId: id, adminId: req.user?.userId }, '❌ Odbijanje zahteva pokrenuto');
-
   if (!id || typeof id !== 'string') {
     const errorResponse: ApiError = { error: 'ID zahteva je obavezan parametar.' };
     res.status(400).json(errorResponse);
@@ -62,28 +61,21 @@ export const rejectRequest = async (
   }
   try {
     const existingRequest = await prisma.reservationRequest.findUnique({
-      where: { id: id },
+      where: { id },
       include: { apartment: { select: { id: true, name: true } } },
     });
-
     if (!existingRequest || existingRequest.status !== 'PENDING_APPROVAL') {
       res.status(404).json({ error: 'Zahtev ne postoji ili je već obrađen.' });
       return;
     }
-
     await prisma.reservationRequest.update({
-      where: { id: id, status: 'PENDING_APPROVAL' },
+      where: { id, status: 'PENDING_APPROVAL' },
       data: { status: 'REJECTED' },
     });
-
-    // ⚡ INVALIDACIJA KEŠA: Slanje u istoriju briše zahteve sa čekanja
     appCache.del(CACHE_KEYS.PENDING_REQUESTS);
     res.json({ message: 'Zahtev za rezervaciju je uspešno odbijen.' });
-    const safePhone =
-      existingRequest.phone !== null && existingRequest.phone !== undefined
-        ? existingRequest.phone
-        : '';
 
+    const safePhone = existingRequest.phone ?? '';
     fireAndForget(
       sendRequestRejectedToGuest({
         id: existingRequest.id,
@@ -100,7 +92,6 @@ export const rejectRequest = async (
       },
     );
   } catch (error: unknown) {
-    // P2025 označava da zapis nije pronađen (ili je već odobren/odbijen)
     if (error && typeof error === 'object' && 'code' in error && error.code === 'P2025') {
       const errorResponse: ApiError = { error: 'Zahtev ne postoji ili je već obrađen/odbijen.' };
       res.status(404).json(errorResponse);
@@ -116,29 +107,26 @@ export const rejectRequest = async (
 // =============================================================================
 
 export const getPendingRequestsCount = async (
-  req: Request,
+  _req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
   try {
-    // Optimizacija: Ako već imamo keširanu listu svih zahteva, čitamo njen .length (brže od DB upita!)
-    const cachedRequests = appCache.get<any[]>(CACHE_KEYS.PENDING_REQUESTS);
+    // IZMENJENO: Zamenjeno "any[]" sa tipom "PendingRequestWithApartment[]"
+    const cachedRequests = appCache.get<PendingRequestWithApartment[]>(CACHE_KEYS.PENDING_REQUESTS);
     if (cachedRequests) {
       res.json({ count: cachedRequests.length });
       return;
     }
-
     const count = await prisma.reservationRequest.count({
       where: { status: 'PENDING_APPROVAL' },
     });
-
     res.json({ count });
   } catch (error) {
     logger.error({ err: error }, '❌ getPendingRequestsCount — greška');
     next(error);
   }
 };
-
 /**
  * POST /api//bookings/requests/approve
  * 🔑 ADMIN-ONLY: Atomska transakcija za odobrenje i kreiranje rezervacije
