@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { ymdDateField } from '../../../shared/validators';
-import { isValidYMD, nightsBetween } from '../../../shared/dates';
 
 export const createApartmentSchema = z.object({
   name: z
@@ -15,40 +14,47 @@ export const createApartmentSchema = z.object({
     .default(null),
 });
 
-export const createApartmentRateSchema = z
-  .object({
-    body: z.object({
+export const createApartmentRateSchema = z.object({
+  body: z
+    .object({
       apartmentId: z.string().min(1, 'ID apartmana je obavezan.'),
-      // IZMENJENO: Korišćenje ymdDateField sa strogom kalendarskom proverom
-      startDate: ymdDateField('Neispravan format početnog datuma (YYYY-MM-DD).'),
-      endDate: ymdDateField('Neispravan format krajnjeg datuma (YYYY-MM-DD).'),
-      price: z.number().positive('Cena mora biti veća od nule.'),
+      // [IZMENA] Zamenjeno običan z.string() strogim ymdDateField validatorom —
+      // odbija nepostojeće datume (2027-02-31) i ISO timestamp-ove, i vraća brendirani YMDString
+      startDate: ymdDateField('Početni datum mora biti validan datum u formatu YYYY-MM-DD.'),
+      endDate: ymdDateField('Krajnji datum mora biti validan datum u formatu YYYY-MM-DD.'),
+      price: z
+        .number({ error: 'Cena mora biti validan broj.' })
+        .positive('Cena po noći mora biti strogo veća od 0.')
+        .max(100000, 'Cena je nerealno visoka.'),
       capacity: z
-        .number()
-        .int()
+        .number({ error: 'Kapacitet (broj osoba) mora biti validan broj.' })
+        .int('Kapacitet mora biti ceo broj.')
         .min(1, 'Kapacitet mora biti najmanje 1 osoba.')
-        .max(20, 'Kapacitet ne može biti veći od 20 osoba.'),
-    }),
-  })
-  .refine(
-    (schemaData) => {
-      const { startDate, endDate } = schemaData.body;
-      if (!isValidYMD(startDate) || !isValidYMD(endDate)) return true;
-      return nightsBetween(startDate, endDate) >= 1;
-    },
-    {
-      message:
-        'Završni datum sezone mora biti striktno nakon početnog datuma (sezona ne može trajati 0 dana).',
-      path: ['body', 'endDate'],
-    },
-  );
+        .max(20, 'Kapacitet ne može biti veći od 20 osoba.')
+        .default(2),
+    })
+    .refine(
+      (data) => {
+        // [IZMENA] Čisto leksikografsko poređenje YMDString vrednosti za poluotvoreni interval [startDate, endDate)
+        return data.endDate > data.startDate;
+      },
+      {
+        message: 'Krajnji datum sezone mora biti strogo nakon početnog datuma.',
+        path: ['endDate'],
+      },
+    ),
+});
 
 // IZMENJENO (FLOW-07): Uklonjen "params" objekat jer validateMiddleware validira isključivo req.body
 export const updateApartmentRateSchema = z.object({
+  params: z.object({
+    id: z.string().min(1, 'ID sezonske cene je obavezan.'),
+  }),
   body: z.object({
     price: z
-      .number({ message: 'Cena je obavezna i mora biti broj.' })
-      .positive('Cena mora biti veća od 0.'),
+      .number({ error: 'Cena mora biti validan broj.' })
+      .positive('Cena po noći mora biti strogo veća od 0.')
+      .max(100000, 'Cena je nerealno visoka.'),
   }),
 });
 

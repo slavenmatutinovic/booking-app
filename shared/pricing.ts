@@ -1,5 +1,5 @@
 import { ApartmentRateData } from './index';
-import { addDaysYMD, parseYMDString, YMDString } from './dates';
+import { addDaysYMD, YMDString } from './dates';
 
 export interface CalculatePriceArgs {
   rates: ApartmentRateData[]; // Koristi se isključivo tvoj postojeći bazni interface
@@ -38,11 +38,11 @@ export function calculateStayPriceShared({
     .filter((r) => Number(r.capacity) === Number(bookingCapacity))
     .map((r) => ({
       price: Number(r.price),
-      start: parseYMDString(r.startDate),
-      end: parseYMDString(r.endDate),
+      start: r.startDate,
+      end: r.endDate,
     }));
 
-  const baseStartYMD = parseYMDString(startDateInput);
+  const baseStartYMD = startDateInput;
 
   // ═════════════════════════════════════════════════════════════════════════
   // ✅ KORAK 2: BRZA ITERACIJA KROZ NOĆI
