@@ -19,6 +19,8 @@
 // §1  🔐 AUTENTIKACIJA I ROLE
 // =============================================================================
 
+import type { YMDString } from './dates';
+
 export type UserRole = 'ADMIN' | 'VIEWER';
 
 export type BookingStatus = 'CONFIRMED' | 'CANCELLED';
@@ -39,8 +41,8 @@ export interface AuthUser {
 export interface ApartmentRateData {
   id: string;
   apartmentId: string;
-  startDate: string;
-  endDate: string;
+  startDate: YMDString;
+  endDate: YMDString;
   price: number;
   capacity: number;
 }
@@ -72,8 +74,8 @@ export interface ApiBooking {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: string; /** Format: "YYYY-MM-DD" (ulaz od 14:00h) */
-  endDate: string; /** Format: "YYYY-MM-DD" (izlaz do 10:00h) */
+  startDate: YMDString; /** Format: "YYYY-MM-DD" (ulaz od 14:00h) */
+  endDate: YMDString; /** Format: "YYYY-MM-DD" (izlaz do 10:00h) */
   status: BookingStatus;
   totalPrice: number;
   apartment?: { id: string; name: string };
@@ -89,8 +91,8 @@ export interface CreateBookingPayload {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: string; /** Format: "YYYY-MM-DD" */
-  endDate: string; /** Format: "YYYY-MM-DD" */
+  startDate: YMDString; /** Format: "YYYY-MM-DD" */
+  endDate: YMDString; /** Format: "YYYY-MM-DD" */
   totalPrice?: number;
   capacity: number;
 }
@@ -102,8 +104,8 @@ export interface UpdateBookingPayload {
   guest?: string;
   email?: string;
   phone?: string | null;
-  startDate?: string; /** Format: "YYYY-MM-DD" */
-  endDate?: string; /** Format: "YYYY-MM-DD" */
+  startDate?: YMDString; /** Format: "YYYY-MM-DD" */
+  endDate?: YMDString; /** Format: "YYYY-MM-DD" */
   status?: BookingStatus;
   totalPrice?: number;
 }
@@ -122,8 +124,8 @@ export interface ReservationRequest {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: string; /** Format: "YYYY-MM-DD" */
-  endDate: string; /** Format: "YYYY-MM-DD" */
+  startDate: YMDString; /** Format: "YYYY-MM-DD" */
+  endDate: YMDString; /** Format: "YYYY-MM-DD" */
   status: RequestStatus;
   expiresAt: string;
   createdAt: string;
@@ -135,8 +137,8 @@ export interface CreateRequestPayload {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: string; /** Format: "YYYY-MM-DD" */
-  endDate: string; /** Format: "YYYY-MM-DD" */
+  startDate: YMDString; /** Format: "YYYY-MM-DD" */
+  endDate: YMDString; /** Format: "YYYY-MM-DD" */
 }
 
 // =============================================================================

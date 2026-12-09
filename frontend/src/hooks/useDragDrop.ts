@@ -5,50 +5,18 @@ import { remoteLogger } from '../utils/remoteLogger';
 
 import { Apartment } from '../../../shared';
 import { calculateStayPriceShared } from '../../../shared/pricing';
+import { addDaysYMD, intervalsOverlap, nightsBetween, YMDString } from '../../../shared/dates';
 
 interface UseDragDropProps {
   canEdit: boolean;
   dayW: number;
-  days: Date[];
+  days: YMDString[];
   bookings: FrontendBooking[];
   apartments: Apartment[];
   onBookingUpdate: (
     bookingId: string,
-    payload: { startDate: string; endDate: string },
+    payload: { startDate: YMDString; endDate: YMDString },
   ) => Promise<void>;
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-// ✅ Helper funkcije
-// ═══════════════════════════════════════════════════════════════════════════════
-
-// 🟢 Helper: Safely converts any input into a clean "YYYY-MM-DD" text segment without timezone shifts
-function toDashString(dateInput: string | Date): string {
-  if (typeof dateInput === 'string') {
-    // If it's already an ISO string format, slice out the date part directly
-    if (dateInput.includes('T')) {
-      return dateInput.split('T')[0];
-    }
-    return dateInput;
-  }
-
-  const year = dateInput.getFullYear();
-  const month = String(dateInput.getMonth() + 1).padStart(2, '0');
-  const day = String(dateInput.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-// 🟢 Helper: Shifts a clean "YYYY-MM-DD" text string up or down using strict UTC boundaries
-function shiftDateString(dateStr: string, daysToShift: number): string {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  // Instantiate using UTC values to isolate the object from browser clock variations
-  const utcDate = new Date(Date.UTC(year, month - 1, day));
-  utcDate.setUTCDate(utcDate.getUTCDate() + daysToShift);
-
-  const rYear = utcDate.getUTCFullYear();
-  const rMonth = String(utcDate.getUTCMonth() + 1).padStart(2, '0');
-  const rDay = String(utcDate.getUTCDate()).padStart(2, '0');
-  return `${rYear}-${rMonth}-${rDay}`;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -89,16 +57,13 @@ export const useDragDrop = ({
     ) => {
       if (!canEdit) return;
 
-      const startStr = toDashString(initialState.originalStart);
-      const endStr = toDashString(initialState.originalEnd);
-
       // ═════════════════════════════════════════════════════════════════════════
       // ✅ INICIJALIZACIJA: Postavljamo i state i ref
       // ═════════════════════════════════════════════════════════════════════════
       setDragging({
         ...initialState,
-        currentStartStr: startStr,
-        currentEndStr: endStr,
+        currentStart: initialState.originalStart,
+        currentEnd: initialState.originalEnd,
         currentLivePrice: 0, // Početna cena pre pomeranja miša
       });
 
@@ -125,13 +90,9 @@ export const useDragDrop = ({
 
       document.documentElement.style.setProperty('--drag-offset-x', `${deltaX}px`);
 
-      // 1. Get clean base strings from the current dragged object
-      const originalStartStr = toDashString(curDrag.originalStart);
-      const originalEndStr = toDashString(curDrag.originalEnd);
-
       // 2. Add the shift offset using safe string math
-      const newStartStr = shiftDateString(originalStartStr, daysShifted);
-      const newEndStr = shiftDateString(originalEndStr, daysShifted);
+      const newStartStr = addDaysYMD(curDrag.originalStart, daysShifted);
+      const newEndStr = addDaysYMD(curDrag.originalEnd, daysShifted);
 
       let isValid = true;
 
@@ -140,13 +101,12 @@ export const useDragDrop = ({
         if (b.apartmentId !== curDrag.apartmentId) continue;
         if (b.id === curDrag.bookingId) continue;
 
-        const bStartStr = toDashString(b.start);
-        const bEndStr = toDashString(b.end);
-
-        // Standard range check formula using clean string comparisons
-        const hasOverlap = newStartStr < bEndStr && newEndStr > bStartStr;
-
-        if (hasOverlap) {
+        if (
+          intervalsOverlap(
+            { startDate: newStartStr, endDate: newEndStr },
+            { startDate: b.start, endDate: b.end },
+          )
+        ) {
           isValid = false;
           break;
         }
@@ -169,14 +129,7 @@ export const useDragDrop = ({
 
       if (currentApartment) {
         try {
-          // 1. Pretvaramo tvoja dva stringa u Date objekte
-          const startObj = new Date(newStartStr);
-          const endObj = new Date(newEndStr);
-
-          // 2. Računamo razliku u danima (broj noćenja)
-          const calculatedDiffDays = Math.ceil(
-            (endObj.getTime() - startObj.getTime()) / (1000 * 60 * 60 * 24),
-          );
+          const calculatedDiffDays = nightsBetween(newStartStr, newEndStr);
 
           // 3. Prosleđujemo u shared kalkulator koristeći ispravan 'curDrag' objekt
           dynamicPrice = calculateStayPriceShared({
@@ -208,8 +161,8 @@ export const useDragDrop = ({
         // ═════════════════════════════════════════════════════════════════════
         setDragging({
           ...curDrag,
-          currentStartStr: newStartStr,
-          currentEndStr: newEndStr,
+          currentStart: newStartStr,
+          currentEnd: newEndStr,
           currentLivePrice: dynamicPrice, // Assigned and safely consumed here
         });
         setDragValid(isValid);
@@ -230,16 +183,12 @@ export const useDragDrop = ({
 
       // Save changes to the database only if the placement is valid and has shifted
       if (currentDragValid && daysShifted !== 0) {
-        const originalStartStr = toDashString(curDrag.originalStart);
-        const originalEndStr = toDashString(curDrag.originalEnd);
+        const finalStartStr = addDaysYMD(curDrag.originalStart, daysShifted);
+        const finalEndStr = addDaysYMD(curDrag.originalEnd, daysShifted);
 
-        const finalStartStr = shiftDateString(originalStartStr, daysShifted);
-        const finalEndStr = shiftDateString(originalEndStr, daysShifted);
-
-        // Build clean ISO string payloads with the time forced to midnight UTC
         const payload = {
-          startDate: `${finalStartStr}T00:00:00.000Z`,
-          endDate: `${finalEndStr}T00:00:00.000Z`,
+          startDate: finalStartStr,
+          endDate: finalEndStr,
         };
 
         try {

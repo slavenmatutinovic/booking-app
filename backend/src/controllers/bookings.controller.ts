@@ -19,18 +19,33 @@
  */
 
 import { Request, Response, NextFunction } from 'express';
-import { prisma, ExtendedTransactionClient } from '../config/prisma';
+import { prisma } from '../config/prisma';
 import { logger, fireAndForget } from '../utils/logger';
 import { Prisma } from '@prisma/client';
-import { ApiError, MAX_BOOKING_DAYS, ApiBooking } from '../../../shared/index';
+import { ApiError, MAX_BOOKING_DAYS } from '../../../shared/index';
 import { runCombinedBackup } from '../cron/backupCreation';
 import { sendBookingCancellation } from '../utils/emailService';
 import { invalidateBookingCache } from '../utils/cache';
-import { findConflictingBooking } from '../utils/bookingConflict';
-import { calcNightsUTC, normalizeToUTCMidnight, parseStringToUTCDate } from '../utils/dateUtils';
-import { calculateStayPrice } from '../utils/bookingConflict';
+import { findConflictingBooking, calculateStayPrice } from '../utils/bookingConflict';
+import {
+  dateOnlyToPrismaDate,
+  prismaDateToDateOnly,
+} from '../../../backend/src/config/persistance/dateAdapter';
+import { toBookingDto } from '../mappers/booking.mapper';
+import { UpdateBookingInput } from '@shared/validators';
+import { nightsBetween, YMDString } from '../../../shared/dates';
+
+type LockedBookingRow = {
+  id: string;
+  apartmentId: string;
+  startDate: Date;
+  endDate: Date;
+  capacity: number;
+  status: 'CONFIRMED' | 'CANCELLED';
+};
 
 // ─── PATCH /api/bookings/:id ───────────────────────────────────────────────────
+
 export const updateBooking = async (
   req: Request,
   res: Response,
@@ -47,93 +62,67 @@ export const updateBooking = async (
     res.status(400).json(errorResponse);
     return;
   }
-
   const id: string = Array.isArray(rawId) ? String(rawId[0]) : String(rawId);
 
-  const { guest, email, phone, startDate, endDate, status } = req.body as {
-    guest?: string;
-    email?: string;
-    phone?: string | null;
-    startDate?: Date; // Već transformisano u Date objekat!
-    endDate?: Date; // Već transformisano u Date objekat!
-    status?: 'CONFIRMED' | 'CANCELLED';
-  };
+  const { guest, email, phone, startDate, endDate, status, capacity } =
+    req.body as UpdateBookingInput;
 
   try {
-    // Pokretanje interaktivne transakcije sa sirovim zaključavanjem redova
     const updatedBooking = await prisma.$transaction(
       async (tx) => {
-        // 1. Provera i zaključavanje reda rezervacije koju menjamo da niko drugi ne može da je modifikuje paralelno
-        const bookingsForUpdate = await tx.$queryRaw<ApiBooking[]>`
-        SELECT * FROM "Booking" WHERE id = ${id} FOR UPDATE
-      `;
+        const bookingsForUpdate = await tx.$queryRaw<LockedBookingRow[]>`
+          SELECT id, "apartmentId", "startDate", "endDate", capacity, status
+          FROM "Booking"
+          WHERE id = ${id}
+          FOR UPDATE
+        `;
         const existing =
           bookingsForUpdate && bookingsForUpdate.length > 0 ? bookingsForUpdate[0] : null;
 
-        // Ako element ne postoji (odnosno ako je niz prazan ili null), bacamo grešku
         if (!existing) {
           throw new Error('BOOKING_NOT_FOUND');
         }
 
-        // Kombinujemo stare i nove datume radi validacije konflikta termina
-        const finalStartDate = startDate
-          ? normalizeToUTCMidnight(parseStringToUTCDate(startDate))
-          : normalizeToUTCMidnight(new Date(existing.startDate));
+        const existingStartYMD = prismaDateToDateOnly(existing.startDate);
+        const existingEndYMD = prismaDateToDateOnly(existing.endDate);
 
-        const finalEndDate = endDate
-          ? normalizeToUTCMidnight(parseStringToUTCDate(endDate))
-          : normalizeToUTCMidnight(new Date(existing.endDate));
+        const finalStartYMD = startDate ?? existingStartYMD;
+        const finalEndYMD = endDate ?? existingEndYMD;
+        const totalNights = nightsBetween(finalStartYMD, finalEndYMD);
         const finalApartmentId = existing.apartmentId;
 
-        if (finalEndDate <= finalStartDate) {
+        if (totalNights < 1) {
           throw new Error('INVALID_DATE_RANGE');
         }
 
-        // 2. Ako se menjaju datumi, zaključavamo apartman i proveravamo konflikt sa drugom rezervacijom
-        if (startDate || endDate) {
-          // Zaključavamo apartman radi bezbedne provere preklapanja
-          await tx.$queryRaw`
-            SELECT id FROM "Apartment" WHERE id = ${finalApartmentId} FOR UPDATE
-          `;
+        if (startDate !== undefined || endDate !== undefined) {
+          await tx.$queryRaw`SELECT id FROM "Apartment" WHERE id = ${existing.apartmentId} FOR UPDATE`;
 
-          if (
-            await findConflictingBooking(tx, finalApartmentId, finalStartDate, finalEndDate, id)
-          ) {
+          if (await findConflictingBooking(tx, finalApartmentId, finalStartYMD, finalEndYMD, id)) {
             throw new Error('BOOKING_CONFLICT');
           }
-
-          // Provjera MAX_BOOKING_DAYS na kombinovanim datumima
-          const diffDays = Math.ceil(
-            (finalEndDate.getTime() - finalStartDate.getTime()) / (1000 * 60 * 60 * 24),
-          );
-          if (diffDays > MAX_BOOKING_DAYS) {
+          if (totalNights > MAX_BOOKING_DAYS) {
             throw new Error('BOOKING_TOO_LONG');
           }
         }
 
-        // 3. Mapiranje polja za unos u Prisma ažuriranje
         const updateData: Prisma.BookingUpdateInput = {};
         if (guest !== undefined) updateData.guest = guest;
         if (email !== undefined) updateData.email = email;
         if (phone !== undefined) updateData.phone = phone ?? '';
-        if (startDate !== undefined) updateData.startDate = startDate;
-        if (endDate !== undefined) updateData.endDate = endDate;
+        if (startDate !== undefined) updateData.startDate = dateOnlyToPrismaDate(startDate);
+        if (endDate !== undefined) updateData.endDate = dateOnlyToPrismaDate(endDate);
         if (status !== undefined) updateData.status = status;
+        if (capacity !== undefined) updateData.capacity = capacity;
 
         // 🎯 4. FINANSIJSKI REKALKULATOR:
-        if (startDate !== undefined || endDate !== undefined) {
+        if (startDate !== undefined || endDate !== undefined || capacity !== undefined) {
           const rates = await tx.apartmentRate.findMany({
             where: { apartmentId: finalApartmentId },
             orderBy: { startDate: 'asc' },
           });
-
-          const totalNights = calcNightsUTC(finalStartDate, finalEndDate);
-
-          // 🛡️ STROGA PROVERA KAPACITETA: Čitamo kapacitet i odmah bacamo grešku ako ne valja
-          const rawCapacity =
-            req.body.capacity !== undefined ? req.body.capacity : existing.capacity;
+          const rawCapacity = capacity !== undefined ? capacity : existing.capacity;
           const bookingCapacity = Number(rawCapacity);
-
           if (
             isNaN(bookingCapacity) ||
             bookingCapacity <= 0 ||
@@ -142,36 +131,34 @@ export const updateBooking = async (
             throw new Error('CRITICAL_INVALID_BOOKING_CAPACITY');
           }
 
-          // 🎯 POZIV ZAJEDNIČKE FUNKCIJE: Identičan proračun cene kao i kod kreiranja!
           updateData.totalPrice = calculateStayPrice(
             rates,
-            finalStartDate,
+            finalStartYMD,
             totalNights,
             bookingCapacity,
           );
         }
 
-        // 4. Izvršavanje ažuriranja u bazi unutar transakcije
-        return await tx.booking.update({
+        return tx.booking.update({
           where: { id },
           data: updateData,
           include: { apartment: { select: { id: true, name: true } } },
         });
       },
-      {
-        timeout: 5000,
-      },
+      { timeout: 5000 },
     );
 
-    // 🚀 [KESH INVALIDACIJA] — OVDE JE TAČNO MESTO ZA ČIŠĆENJE
-    // Pošto je transakcija prošla, uzimamo sve ključeve i čistimo isključivo rezervacije
     invalidateBookingCache();
 
     logger.info(
       { bookingId: updatedBooking.id },
       '✅ Rezervacija uspešno ažurirana unutar transakcije',
     );
-    res.json({ message: 'Rezervacija je uspešno ažurirana', booking: updatedBooking });
+
+    res.json({
+      message: 'Rezervacija je uspešno ažurirana',
+      booking: toBookingDto(updatedBooking),
+    });
 
     // 📊 Excel backup — fire & forget
     fireAndForget(runCombinedBackup(`Izmenjena rezervacija: ${id}`), {
@@ -198,6 +185,12 @@ export const updateBooking = async (
       if (error.message === 'BOOKING_TOO_LONG') {
         res.status(400).json({
           error: `Rezervacija ne može trajati duže od ${MAX_BOOKING_DAYS} dana.`,
+        });
+        return;
+      }
+      if (error.message.startsWith('PRICING_FAILED:')) {
+        res.status(422).json({
+          error: 'Za odabrane datume ili kapacitet nije definisana sezonska cena.',
         });
         return;
       }
@@ -233,9 +226,9 @@ export const deleteBooking = async (
     const cancelledBooking = await prisma.$transaction(
       async (tx) => {
         // 1. Provera postojanja i zaključavanje reda rezervacije
-        const bookingsForUpdate = await tx.$queryRaw<ApiBooking[]>`
-        SELECT id, status FROM "Booking" WHERE id = ${safeId} FOR UPDATE
-      `;
+        const bookingsForUpdate = await tx.$queryRaw<Pick<LockedBookingRow, 'id' | 'status'>[]>`
+          SELECT id, status FROM "Booking" WHERE id = ${safeId} FOR UPDATE
+        `;
 
         // Izvlačimo prvi element direktno iz niza
         const existing = bookingsForUpdate[0];
@@ -262,17 +255,25 @@ export const deleteBooking = async (
 
     invalidateBookingCache();
 
+    const bookingDto = toBookingDto(cancelledBooking);
+
     logger.info(
       { bookingId: cancelledBooking.id },
       '✅ Rezervacija uspešno otkazana (Soft Delete)',
     );
-    res.json({ message: 'Rezervacija je uspešno otkazana', booking: cancelledBooking });
+    res.json({ message: 'Rezervacija je uspešno otkazana', booking: bookingDto });
 
-    // Email obaveštenje o otkazivanju — fire & forget
-    fireAndForget(sendBookingCancellation(cancelledBooking), {
-      action: 'SEND_CANCELLATION_EMAIL',
-      bookingId: cancelledBooking.id,
-    });
+    // [IZMENA] sendBookingCancellation dobija DTO sa YYYY-MM-DD stringovima umesto Prisma Date objekata
+    fireAndForget(
+      sendBookingCancellation({
+        ...bookingDto,
+        apartment: cancelledBooking.apartment,
+      }),
+      {
+        action: 'SEND_CANCELLATION_EMAIL',
+        bookingId: cancelledBooking.id,
+      },
+    );
 
     // 📊 Excel backup — fire & forget
     fireAndForget(runCombinedBackup(`Otkazana rezervacija: ${safeId}`), {
@@ -280,7 +281,6 @@ export const deleteBooking = async (
       bookingId: cancelledBooking.id,
     });
   } catch (error: unknown) {
-    // Rukovanje greškama usklađeno sa Zod v4 i TypeScript unknown standardom
     if (error instanceof Error) {
       if (error.message === 'BOOKING_NOT_FOUND') {
         res.status(404).json({ error: 'Rezervacija ne postoji' });
@@ -293,6 +293,6 @@ export const deleteBooking = async (
     }
 
     logger.error({ err: error }, '❌ deleteBooking — unutrašnja greška na transakciji');
-    next(error); // ← Prosleđuje grešku globalnom handleru
+    next(error);
   }
 };

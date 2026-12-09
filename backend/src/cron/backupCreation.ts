@@ -5,6 +5,7 @@ import { Workbook } from 'exceljs';
 import { prisma } from '../config/prisma';
 import { logger } from '../utils/logger';
 import { Prisma } from '@prisma/client';
+import { prismaDateToDateOnly } from '../config/persistance/dateAdapter';
 
 // 🛡️ Pomeramo folder POTPUNO van projekta (izvan web root-a)
 // Koristimo '../../../../' da izađemo iz src, controllers i samog booking-app foldera
@@ -67,14 +68,26 @@ async function generateJsonData(): Promise<string> {
     prisma.reservationRequest.findMany(),
   ]);
 
+  const normalizedBookings = bookings.map((b) => ({
+    ...b,
+    startDate: prismaDateToDateOnly(b.startDate),
+    endDate: prismaDateToDateOnly(b.endDate),
+  }));
+
+  const normalizedRequests = requests.map((req) => ({
+    ...req,
+    startDate: prismaDateToDateOnly(req.startDate),
+    endDate: prismaDateToDateOnly(req.endDate),
+  }));
+
   const backupObj = {
     exportedAt: new Date().toISOString(),
     version: '1.0',
     tables: {
       users,
       apartments,
-      bookings,
-      reservationRequests: requests,
+      bookings: normalizedBookings,
+      reservationRequests: normalizedRequests,
     },
   };
 
@@ -150,8 +163,8 @@ async function generateExcelWorkbook(): Promise<Workbook> {
           guest: b.guest,
           email: b.email,
           phone: b.phone || '/',
-          startDate: b.startDate.toISOString().split('T')[0],
-          endDate: b.endDate.toISOString().split('T')[0],
+          startDate: prismaDateToDateOnly(b.startDate),
+          endDate: prismaDateToDateOnly(b.endDate),
           status: b.status,
           createdAt: b.createdAt.toISOString().replace('T', ' ').substring(0, 19),
         });

@@ -1,10 +1,12 @@
+import type { YMDString } from '../../../../shared/dates';
+
 export interface BookingEmailData {
   id: string;
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: string;
-  endDate: string;
+  startDate: YMDString;
+  endDate: YMDString;
   status: string;
   apartment: {
     id: string;
@@ -17,8 +19,8 @@ export interface RequestEmailData {
   guest: string;
   email: string;
   phone?: string | null;
-  startDate: string;
-  endDate: string;
+  startDate: YMDString;
+  endDate: YMDString;
   apartment: {
     id: string;
     name: string;

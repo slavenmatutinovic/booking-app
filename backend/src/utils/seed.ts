@@ -9,6 +9,8 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import pg from 'pg';
 import bcrypt from 'bcryptjs';
+import { parseYMDString } from '../../../shared/dates';
+import { dateOnlyToPrismaDate } from '../../src/config/persistance/dateAdapter';
 
 // Uzimamo proverenu varijablu iz process.env
 const dbUrl = process.env.DATABASE_URL;
@@ -114,8 +116,8 @@ async function main() {
         guest: b.guest,
         phone: '+381601234567', // Obavezno polje iz vaše Prisma šeme
         email: `${b.guest.toLowerCase().replace(' ', '')}@booking.local`, // Opciono polje
-        startDate: new Date(b.start), // Konverzija stringa u DateTime objekat
-        endDate: new Date(b.end), // Konverzija stringa u DateTime objekat
+        startDate: dateOnlyToPrismaDate(parseYMDString('2026-09-01')),
+        endDate: dateOnlyToPrismaDate(parseYMDString('2026-09-01')),
         status: 'CONFIRMED', // Podrazumevani status iz enuma
         totalPrice: 0,
         capacity: 2,

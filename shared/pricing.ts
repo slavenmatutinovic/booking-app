@@ -1,22 +1,12 @@
 import { ApartmentRateData } from './index';
-import { parseYMDToUTCDate, dateToYMD, YMDString } from './dates';
+import { addDaysYMD, parseYMDString, YMDString } from './dates';
 
 export interface CalculatePriceArgs {
   rates: ApartmentRateData[]; // Koristi se isključivo tvoj postojeći bazni interface
-  startDateInput: string | Date;
+  startDateInput: YMDString;
   totalNights: number;
   bookingCapacity: number;
   returnBreakdown?: boolean;
-}
-
-/**
- * Normalizuje YMD string (ili Date objekat) u UTC ponoć koristeći shared/dates.ts.
- */
-function normalizeStartToUTCDate(input: string | Date): Date {
-  if (input instanceof Date) {
-    return parseYMDToUTCDate(dateToYMD(input));
-  }
-  return parseYMDToUTCDate(String(input).slice(0, 10));
 }
 
 /**
@@ -48,29 +38,26 @@ export function calculateStayPriceShared({
     .filter((r) => Number(r.capacity) === Number(bookingCapacity))
     .map((r) => ({
       price: Number(r.price),
-      start: normalizeStartToUTCDate(r.startDate).getTime(),
-      end: normalizeStartToUTCDate(r.endDate).getTime(),
+      start: parseYMDString(r.startDate),
+      end: parseYMDString(r.endDate),
     }));
 
-  const baseDate = normalizeStartToUTCDate(startDateInput);
+  const baseStartYMD = parseYMDString(startDateInput);
 
   // ═════════════════════════════════════════════════════════════════════════
   // ✅ KORAK 2: BRZA ITERACIJA KROZ NOĆI
   // ═════════════════════════════════════════════════════════════════════════
 
   for (let i = 0; i < totalNights; i++) {
-    const currentNightDate = new Date(baseDate.getTime() + i * 86_400_000);
-    const currentNightTime = currentNightDate.getTime();
+    const currentNightYMD = addDaysYMD(baseStartYMD, i);
 
     const matchingRate = parsedRates.find(
-      (r) => currentNightTime >= r.start && currentNightTime < r.end,
+      (r) => currentNightYMD >= r.start && currentNightYMD < r.end,
     );
-
-    const dateString = dateToYMD(currentNightDate);
 
     if (!matchingRate) {
       throw new Error(
-        `PRICING_FAILED: Nedostaje cena za datum [${dateString}] i kapacitet [${bookingCapacity}].`,
+        `PRICING_FAILED: Nedostaje cena za datum [${currentNightYMD}] i kapacitet [${bookingCapacity}].`,
       );
     }
     const priceForNight = Number(matchingRate.price);
@@ -78,7 +65,7 @@ export function calculateStayPriceShared({
 
     if (returnBreakdown) {
       breakdown.push({
-        dateStr: dateString,
+        dateStr: currentNightYMD,
         price: priceForNight,
       });
     }

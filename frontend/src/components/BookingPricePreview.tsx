@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { calculateStayPriceShared, CalculatePriceArgs } from '../../../shared/pricing';
-import { format } from 'date-fns';
+import { formatDisplayDate, nightsBetween, YMDString } from '../../../shared/dates';
 
 type BookingPricePreviewProps = Omit<CalculatePriceArgs, 'totalNights'> & {
-  endDate: string; // Ekstra polje koje je neophodno klijentskom kalendaru za opseg
+  endDate: YMDString; // Ekstra polje koje je neophodno klijentskom kalendaru za opseg
   onPriceCalculated?: (totalPrice: number | null) => void;
 };
 
@@ -24,9 +24,7 @@ export const BookingPricePreview: React.FC<BookingPricePreviewProps> = ({
       return null;
     }
     try {
-      const d1 = new Date(startDateInput);
-      const d2 = new Date(endDate);
-      const computedNights = Math.round((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24));
+      const computedNights = nightsBetween(startDateInput, endDate);
 
       if (computedNights <= 0) {
         if (onPriceCalculated) onPriceCalculated(null);
@@ -49,9 +47,9 @@ export const BookingPricePreview: React.FC<BookingPricePreviewProps> = ({
     } catch (catchError: unknown) {
       // ✅  Hvata se stroga poruka i čuva se broj noćenja kako komponenta ne bi nestala
       // Presrećemo PRICING_FAILED grešku ako neka noć nema definisanu cenu u bazi podataka
+      if (onPriceCalculated) onPriceCalculated(null);
       const errorMessage = catchError instanceof Error ? catchError.message : 'Nepoznata greška.';
 
-      // Vraćamo objekat koji sadrži isključivo poruku o grešci
       return { error: errorMessage };
     }
   }, [startDateInput, endDate, rates, bookingCapacity, returnBreakdown, onPriceCalculated]);
@@ -97,10 +95,9 @@ export const BookingPricePreview: React.FC<BookingPricePreviewProps> = ({
   // Pošto smo gore eliminisali greške, ovde bezbedno kastujemo objekat u poznatu strukturu
   // kako bi TypeScript znao da polja breakdown, totalNights i totalPrice garantovano postoje!
   const successCalculation = priceCalculation as {
-    totalNights: number;
     totalPrice: number;
     averagePricePerNight: number;
-    breakdown: { dateStr: string; price: number }[];
+    breakdown: { dateStr: YMDString; price: number }[];
   };
 
   return (
@@ -146,7 +143,12 @@ export const BookingPricePreview: React.FC<BookingPricePreviewProps> = ({
           >
             <span>
               {/* Zadržavamo tvoju originalnu funkciju 'format' za ispis srpskog kalendarskog šablona */}
-              Noćenje {index + 1}: ({format(new Date(item.dateStr), 'dd.MM.yyyy')})
+              Noćenje {index + 1}: (
+              {formatDisplayDate(item.dateStr, {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              })}
             </span>
 
             <span style={{ fontWeight: 500, color: item.price === 0 ? '#ef4444' : '#475569' }}>
@@ -176,7 +178,7 @@ export const BookingPricePreview: React.FC<BookingPricePreviewProps> = ({
         >
           <span>Ukupno noćenja:</span>
           {/* Čitamo bezbedno mapiran broj noćenja sa servera / kalkulatora */}
-          <span>{successCalculation.totalNights}</span>
+          <span>{successCalculation.breakdown.length}</span>
         </div>
         <div
           style={{

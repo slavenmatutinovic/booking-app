@@ -23,11 +23,10 @@
 // =============================================================================
 
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { addDays, eachDayOfInterval, startOfDay } from 'date-fns';
 import './BookingCalendar.css';
 import { createPortal } from 'react-dom';
 import type { AuthUser } from '../../../shared/index';
-
+import { addDaysYMD, todayYMD, YMDString } from '../../../shared/dates';
 import type { SelectionState, DraggingState } from '../types/ui';
 
 import { useCalendarData } from '../hooks/useCalendarData';
@@ -69,14 +68,14 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
   const canEdit = isAdmin;
 
   // ── Navigacija po datumima ─────────────────────────────────────────────────
-  const [startDate, setStartDate] = useState<Date>(() => startOfDay(new Date()));
+  const [startDate, setStartDate] = useState<YMDString>(() => todayYMD());
 
   // ── Layout (širina kontejnera, dayW, numDays) ──────────────────────────────
   const { timelineRef, dayW, numDays } = useCalendarLayout(MIN_DAY_W);
 
   // ── Niz vidljivih dana ─────────────────────────────────────────────────────
-  const days = useMemo(
-    () => eachDayOfInterval({ start: startDate, end: addDays(startDate, numDays - 1) }),
+  const days = useMemo<YMDString[]>(
+    () => Array.from({ length: numDays }, (_, i) => addDaysYMD(startDate, i)),
     [startDate, numDays],
   );
 
@@ -116,7 +115,7 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
   const selData = useSelectionData({ selection, days, dayW, apartments });
 
   const handleBookingUpdate = useCallback(
-    async (bookingId: string, payload: { startDate: string; endDate: string }) => {
+    async (bookingId: string, payload: { startDate: YMDString; endDate: YMDString }) => {
       if (updateBooking) {
         await updateBooking(bookingId, payload);
       }
@@ -299,7 +298,7 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
                 fontWeight: 'normal',
               }}
             >
-              ({dragging.currentStartStr} do {dragging.currentEndStr}) • {dragging.capacity} os.
+              ({dragging.currentStart} do {dragging.currentEndStr}) • {dragging.capacity} os.
             </div>
           </div>,
           document.body, // Safely injects into global viewport window tracking frame spaces

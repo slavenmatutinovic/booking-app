@@ -7,6 +7,7 @@
 // Domenski tipovi (Booking, Apartment, AuthUser...) su u shared/types/index.ts
 // =============================================================================
 
+import { YMDString } from '../../../shared/dates';
 import type { ApiBooking } from '../../../shared/index';
 
 // =============================================================================
@@ -25,9 +26,9 @@ import type { ApiBooking } from '../../../shared/index';
  */
 export interface FrontendBooking extends Omit<ApiBooking, 'startDate' | 'endDate' | 'status'> {
   /** Format: "yyyy-MM-dd" — npr. "2026-06-15" */
-  start: string;
-  /** Format: "yyyy-MM-dd" — npr. "2026-06-20" (inkluzivno) */
-  end: string;
+  start: YMDString;
+  /** Format: "yyyy-MM-dd" — npr. "2026-06-20" (eksulzivan) */
+  end: YMDString;
   /** Hex boja iz PALETTE */
   color: string;
   /**
@@ -52,10 +53,10 @@ export interface DraggingState {
   /** Početna X pozicija miša pri mouseDown */
   startX: number;
   /** Originalni datumi za rollback ako drag završi u konfliktu */
-  originalStart: Date;
-  originalEnd: Date;
-  currentStartStr: string; // Format: "YYYY-MM-DD"
-  currentEndStr: string; // Format: "YYYY-MM-DD"
+  originalStart: YMDString;
+  originalEnd: YMDString;
+  currentStart: YMDString; // Format: "YYYY-MM-DD"
+  currentEnd: YMDString; // Format: "YYYY-MM-DD"
   currentLivePrice: number;
   capacity: number;
 }
@@ -81,9 +82,9 @@ export interface SelectionState {
  * Računaju se jednom u useMemo, prosleđuju direktno modalima i overlay elementima.
  */
 export interface SelData {
-  startDate: Date;
-  endDate: Date;
-  /** Ukupan broj dana (endDate - startDate + 1) */
+  startDate: YMDString;
+  endDate: YMDString;
+  /** Ukupan broj dana (endDate - startDate) */
   totalDays: number;
   /** CSS left za overlay u px */
   left: number;

@@ -10,11 +10,30 @@
 //   - Mogućnosti da se toolbar zameni (npr. mobilna verzija)
 // =============================================================================
 
-import { addMonths, addWeeks, startOfDay } from 'date-fns';
 import { useNavigate } from 'react-router-dom';
 import type { AuthUser } from '../../../../shared/index';
 import type { Stats } from '../../types/ui';
-import { dateToYMD, formatDisplayDate } from '../../utils/dates';
+
+import {
+  addDaysYMD,
+  formatDisplayDate,
+  parseYMDString,
+  todayYMD,
+  YMDString,
+} from '../../../../shared/dates';
+
+function addMonthsYMD(ymd: YMDString, deltaMonths: number): YMDString {
+  const [yStr, mStr, dStr] = ymd.split('-');
+  const year = Number(yStr);
+  const monthIndex = Number(mStr) - 1 + deltaMonths;
+  const targetYear = year + Math.floor(monthIndex / 12);
+  const targetMonth = ((monthIndex % 12) + 12) % 12;
+  const maxDayInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const clampedDay = Math.min(Number(dStr), maxDayInTargetMonth);
+  return parseYMDString(
+    `${String(targetYear).padStart(4, '0')}-${String(targetMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`,
+  );
+}
 
 // =============================================================================
 // 📊 StatPill — mala statistička "pilula"
@@ -34,8 +53,8 @@ function StatPill({ label, value }: { label: string; value: string | number }) {
 // =============================================================================
 
 interface CalendarToolbarProps {
-  startDate: Date;
-  setStartDate: React.Dispatch<React.SetStateAction<Date>>;
+  startDate: YMDString;
+  setStartDate: React.Dispatch<React.SetStateAction<YMDString>>;
   stats: Stats;
   currentUser: AuthUser | null;
   isAdmin: boolean;
@@ -71,14 +90,14 @@ export function CalendarToolbar({
       {/* ── Navigacija ─────────────────────────────────────────────────── */}
       <button
         className="btn"
-        onClick={() => setStartDate((d) => addMonths(d, -1))}
+        onClick={() => setStartDate((d) => addMonthsYMD(d, -1))}
         title="Prethodni mesec"
       >
         ← Mesec
       </button>
       <button
         className="btn"
-        onClick={() => setStartDate((d) => addWeeks(d, -1))}
+        onClick={() => setStartDate((d) => addDaysYMD(d, -7))}
         title="Prethodna nedelja"
       >
         ← Nedelja
@@ -86,24 +105,24 @@ export function CalendarToolbar({
 
       <span className="month-label">
         {' '}
-        {formatDisplayDate(dateToYMD(startDate), { month: 'long', year: 'numeric' })}
+        {formatDisplayDate(startDate, { month: 'long', year: 'numeric' })}
       </span>
 
       <button
         className="btn"
-        onClick={() => setStartDate((d) => addWeeks(d, 1))}
+        onClick={() => setStartDate((d) => addDaysYMD(d, 7))}
         title="Sledeća nedelja"
       >
         Nedelja →
       </button>
       <button
         className="btn"
-        onClick={() => setStartDate((d) => addMonths(d, 1))}
+        onClick={() => setStartDate((d) => addMonthsYMD(d, 1))}
         title="Sledeći mesec"
       >
         Mesec →
       </button>
-      <button className="btn" onClick={() => setStartDate(startOfDay(new Date()))}>
+      <button className="btn" onClick={() => setStartDate(todayYMD())}>
         Danas
       </button>
 

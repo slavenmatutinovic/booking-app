@@ -1,15 +1,31 @@
 import { Request, Response, NextFunction } from 'express';
 import { fireAndForget, logger } from '../utils/logger';
-import { prisma, ExtendedTransactionClient } from '../config/prisma';
+import { prisma } from '../config/prisma';
 import { runCombinedBackup } from '../cron/backupCreation';
 import { sendBookingConfirmation } from '../utils/emailService';
 import { appCache, invalidateBookingCache, CACHE_KEYS } from '../utils/cache';
-import { parseYMDToUTCDate, dateToYMD, nightsBetween } from '../../../shared/dates';
+import { nightsBetween, YMDString } from '../../../shared/dates';
+import { CreateBookingInput } from '../../../shared/validators';
+import {
+  dateOnlyToPrismaDate,
+  prismaDateToDateOnly,
+} from '../../../backend/src/config/persistance/dateAdapter';
 import { findConflictingBooking } from '../utils/bookingConflict';
 import { calculateStayPriceShared } from '../../../shared/pricing';
 import { toBookingDto } from '../mappers/booking.mapper';
 
 type ApartmentRow = { id: string };
+
+type NormalizedBookingInput = {
+  apartmentId: string;
+  guest: string;
+  email: string;
+  phone: string | null;
+  startYMD: YMDString;
+  endYMD: YMDString;
+  createdAt: Date | undefined;
+  capacity: number;
+};
 
 export const createBooking = async (
   req: Request,
@@ -18,28 +34,11 @@ export const createBooking = async (
 ): Promise<void> => {
   const requestBody = req.body as Record<string, unknown>;
   const requestId = typeof requestBody.requestId === 'string' ? requestBody.requestId : undefined;
-
-  let bookingData: {
-    apartmentId: string;
-    guest: string;
-    email: string;
-    phone: string | null;
-    startYMD: string;
-    endYMD: string;
-    createdAt: Date | undefined;
-    capacity: number;
-  } = {
-    apartmentId: 'unknown',
-    guest: '',
-    email: '',
-    phone: null,
-    startYMD: '',
-    endYMD: '',
-    createdAt: undefined,
-    capacity: 0,
-  };
+  let targetApartmentId: string | undefined;
 
   try {
+    let bookingData: NormalizedBookingInput | undefined;
+
     if (requestId) {
       const request = await prisma.reservationRequest.findUnique({
         where: { id: requestId },
@@ -63,12 +62,13 @@ export const createBooking = async (
         guest: request.guest,
         email: request.email,
         phone: request.phone,
-        startYMD: dateToYMD(request.startDate),
-        endYMD: dateToYMD(request.endDate),
+        startYMD: prismaDateToDateOnly(request.startDate),
+        endYMD: prismaDateToDateOnly(request.endDate),
         createdAt: request.createdAt,
         capacity: resolvedCapacity,
       };
     } else {
+      const body = req.body as CreateBookingInput;
       const rawCapacity = Number(requestBody.capacity);
       if (!Number.isInteger(rawCapacity) || rawCapacity < 1) {
         res.status(400).json({ error: 'Izabrani kapacitet (broj osoba) nije validan.' });
@@ -76,19 +76,19 @@ export const createBooking = async (
       }
 
       bookingData = {
-        apartmentId: String(requestBody.apartmentId || ''),
-        guest: String(requestBody.guest || ''),
-        email: String(requestBody.email || ''),
-        phone: typeof requestBody.phone === 'string' ? requestBody.phone : null,
-        startYMD: String(requestBody.startDate || '').slice(0, 10),
-        endYMD: String(requestBody.endDate || '').slice(0, 10),
+        apartmentId: body.apartmentId,
+        guest: body.guest,
+        email: body.email,
+        phone: body.phone ?? null,
+        startYMD: body.startDate,
+        endYMD: body.endDate,
         capacity: rawCapacity,
         createdAt: new Date(),
       };
     }
-
-    const utcStartDate = parseYMDToUTCDate(bookingData.startYMD);
-    const utcEndDate = parseYMDToUTCDate(bookingData.endYMD);
+    targetApartmentId = bookingData.apartmentId;
+    const prismaStartDate = dateOnlyToPrismaDate(bookingData.startYMD);
+    const prismaEndDate = dateOnlyToPrismaDate(bookingData.endYMD);
 
     const booking = await prisma.$transaction(
       async (tx) => {
@@ -104,7 +104,14 @@ export const createBooking = async (
           orderBy: { startDate: 'asc' },
         });
 
-        if (await findConflictingBooking(tx, bookingData.apartmentId, utcStartDate, utcEndDate)) {
+        if (
+          await findConflictingBooking(
+            tx,
+            bookingData.apartmentId,
+            bookingData.startYMD,
+            bookingData.endYMD,
+          )
+        ) {
           throw new Error('BOOKING_CONFLICT');
         }
 
@@ -113,8 +120,8 @@ export const createBooking = async (
         const normalizedRates = rates.map((r) => ({
           id: r.id,
           apartmentId: r.apartmentId,
-          startDate: dateToYMD(r.startDate),
-          endDate: dateToYMD(r.endDate),
+          startDate: prismaDateToDateOnly(r.startDate),
+          endDate: prismaDateToDateOnly(r.endDate),
           price: Number(r.price),
           capacity: r.capacity,
         }));
@@ -132,8 +139,8 @@ export const createBooking = async (
             guest: bookingData.guest,
             email: bookingData.email,
             phone: bookingData.phone?.trim() ?? '',
-            startDate: utcStartDate,
-            endDate: utcEndDate,
+            startDate: prismaStartDate,
+            endDate: prismaEndDate,
             status: 'CONFIRMED',
             totalPrice: serverCalculatedTotalPrice,
             capacity: bookingData.capacity,
@@ -157,16 +164,24 @@ export const createBooking = async (
     invalidateBookingCache();
     appCache.del(CACHE_KEYS.PENDING_REQUESTS);
 
+    const bookingDto = toBookingDto(booking);
+
     // IZMENJENO: Vraća standardizovani DTO sa YYYY-MM-DD stringovima
     res.status(201).json({
       message: 'Rezervacija je uspešno kreirana',
-      booking: toBookingDto(booking),
+      booking: bookingDto,
     });
 
-    fireAndForget(sendBookingConfirmation(booking), {
-      action: 'SEND_BOOKING_CONFIRMATION_EMAIL',
-      bookingId: booking.id,
-    });
+    fireAndForget(
+      sendBookingConfirmation({
+        ...bookingDto,
+        apartment: booking.apartment,
+      }),
+      {
+        action: 'SEND_BOOKING_CONFIRMATION_EMAIL',
+        bookingId: booking.id,
+      },
+    );
     fireAndForget(runCombinedBackup('booking_mutation'), {
       action: 'SYNC_COMBINED_BACKUP_AFTER_CREATE',
       bookingId: booking.id,
@@ -174,7 +189,9 @@ export const createBooking = async (
   } catch (error: unknown) {
     if (error instanceof Error) {
       if (error.message === 'APARTMENT_NOT_FOUND') {
-        res.status(404).json({ error: `Apartman sa ID ${bookingData.apartmentId} ne postoji` });
+        res
+          .status(404)
+          .json({ error: `Apartman sa ID ${targetApartmentId ?? 'unknown'} ne postoji` });
         return;
       }
       if (error.message === 'BOOKING_CONFLICT') {

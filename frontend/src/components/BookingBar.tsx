@@ -1,9 +1,9 @@
 // frontend/src/components/BookingBar.tsx
 
 import { memo } from 'react';
-import { differenceInCalendarDays } from 'date-fns';
+
 import type { FrontendBooking, DraggingState } from '../types/ui';
-import { parseYMDToUTCDate, formatDisplayDate } from '../utils/dates';
+import { formatDisplayDate, nightsBetween } from '../../../shared/dates';
 
 // =============================================================================
 // 💬 BookingTooltip — izdvojen za preglednost
@@ -18,6 +18,7 @@ interface BookingTooltipProps {
 function BookingTooltip({ b, showGuestDetails, canEdit }: BookingTooltipProps) {
   const startLabel = formatDisplayDate(b.start, { day: 'numeric', month: 'short' });
   const endLabel = formatDisplayDate(b.end, { day: 'numeric', month: 'short' });
+  const totalNights = nightsBetween(b.start, b.end);
   if (!showGuestDetails) {
     return (
       <div className="tooltip" role="tooltip">
@@ -25,25 +26,15 @@ function BookingTooltip({ b, showGuestDetails, canEdit }: BookingTooltipProps) {
         <div className="tooltip-dates">
           {startLabel} {' → '} {endLabel}
         </div>
+        <div className="tooltip-days">
+          {totalNights} {totalNights === 1 ? 'noć' : 'noći'}
+        </div>
+        {canEdit && (
+          <div style={{ fontSize: 10, opacity: 0.7, marginTop: 4 }}>Prevuci za pomeranje</div>
+        )}
       </div>
     );
   }
-
-  // Računamo broj dana bez mutacije i na tipski bezbedan način
-  const totalDays =
-    differenceInCalendarDays(parseYMDToUTCDate(b.end), parseYMDToUTCDate(b.start)) + 1;
-  return (
-    <div className="tooltip" role="tooltip">
-      <div className="tooltip-title">{b.guest}</div>
-      <div className="tooltip-dates">
-        {startLabel} {' → '} {endLabel}
-      </div>
-      <div className="tooltip-days">{totalDays} dana</div>
-      {canEdit && (
-        <div style={{ fontSize: 10, opacity: 0.7, marginTop: 4 }}>Prevuci za pomeranje</div>
-      )}
-    </div>
-  );
 }
 
 // =============================================================================
@@ -117,10 +108,10 @@ const BookingBarComponent = ({
       bookingId: b.id,
       apartmentId: b.apartmentId,
       startX: e.clientX,
-      originalStart: parseYMDToUTCDate(b.start),
-      originalEnd: parseYMDToUTCDate(b.end),
-      currentStartStr: b.start, // Početni datum kao string
-      currentEndStr: b.end, // Krajnji datum kao string
+      originalStart: b.start,
+      originalEnd: b.end,
+      currentStart: b.start, // Početni datum kao string
+      currentEnd: b.end, // Krajnji datum kao string
       currentLivePrice: Number(b.totalPrice),
       capacity: b.capacity,
     });

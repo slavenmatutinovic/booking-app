@@ -39,6 +39,7 @@ import { logger } from '../utils/logger';
 import { Prisma } from '@prisma/client';
 import { createApartmentSchema, updateApartmentSchema } from '../validators/apartment.validator';
 import { appCache, CACHE_KEYS } from '../utils/cache';
+import { prismaDateToDateOnly } from '../../../backend/src/config/persistance/dateAdapter';
 
 // Tip za raw SQL upit — Prisma ne može zaključati specifičan red kroz ORM sintaksu
 type ApartmentRow = { id: string };
@@ -95,12 +96,24 @@ export const getApartments = async (
       },
     });
 
+    const normalizedApartments = apartments.map((apt) => ({
+      ...apt,
+      rates: apt.rates.map((r) => ({
+        id: r.id,
+        apartmentId: r.apartmentId,
+        startDate: prismaDateToDateOnly(r.startDate),
+        endDate: prismaDateToDateOnly(r.endDate),
+        price: Number(r.price),
+        capacity: r.capacity,
+      })),
+    }));
+
     // 3. Upis u keš na 1 sat (3600 sekundi)
 
-    appCache.set(CACHE_KEYS.APARTMENTS, apartments, 3600);
-    logger.info({ count: apartments.length }, '✅ getApartments — učitano');
+    appCache.set(CACHE_KEYS.APARTMENTS, normalizedApartments, 3600);
+    logger.info({ count: normalizedApartments.length }, '✅ getApartments — učitano');
 
-    res.json({ apartments });
+    res.json({ apartments: normalizedApartments });
   } catch (error) {
     logger.error({ err: error }, '❌ getApartments — greška u bazi');
 
@@ -186,26 +199,25 @@ export const getApartmentById = async (
     const bookings = Array.isArray(rawApartment.bookings) ? rawApartment.bookings : [];
 
     // 🔒 KORAK 5: Dinamička runtime transformacija i GDPR maskiranje (Potpuno izolovano)
-    const sanitizedBookings = bookings.map((b) => {
-      const rawBooking = b as unknown as Record<string, unknown>;
+    const sanitizedBookings = dbResult.bookings.map((b) => {
+      const startYMD = prismaDateToDateOnly(b.startDate);
+      const endYMD = prismaDateToDateOnly(b.endDate);
 
       if (hasPrivilegedAccess) {
-        // Administratori i Vieweri dobijaju pun, originalan objekat
         return {
-          id: rawBooking.id,
+          id: b.id,
           apartmentId: safeId,
-          startDate: rawBooking.startDate,
-          endDate: rawBooking.endDate,
-          guest: rawBooking.guest,
+          startDate: startYMD,
+          endDate: endYMD,
+          guest: b.guest,
           color: '#ef4444',
         };
       } else {
-        // 🔒 Javni gosti dobijaju strogo maskirane podatke (GDPR Enforcement)
         return {
-          id: rawBooking.id,
+          id: b.id,
           apartmentId: safeId,
-          startDate: rawBooking.startDate,
-          endDate: rawBooking.endDate,
+          startDate: startYMD,
+          endDate: endYMD,
           color: '#3b82f6',
           guest: 'Zauzeto',
           email: null,

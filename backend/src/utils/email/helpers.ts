@@ -1,29 +1,19 @@
-import { parseUTCDate } from '../../../../shared/index';
+// backend/src/utils/email/helpers.ts
+import { formatDisplayDate, nightsBetween, YMDString } from '../../../../shared/dates';
 
-export const escapeHtml = (unsafeString: unknown): string => {
-  if (unsafeString === null || unsafeString === undefined) return '';
+export function formatDateSr(ymd: YMDString): string {
+  return formatDisplayDate(ymd, { day: 'numeric', month: 'long', year: 'numeric' });
+}
 
-  return String(unsafeString)
+export function calcNights(startYMD: YMDString, endYMD: YMDString): number {
+  return nightsBetween(startYMD, endYMD);
+}
+
+export function escapeHtml(unsafe: string): string {
+  return String(unsafe)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#039;');
-};
-
-export function formatDateSr(date: Date | string): string {
-  const utcDate = parseUTCDate(date);
-  return utcDate.toLocaleDateString('sr-RS', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC',
-  });
-}
-
-export function calcNights(start: Date | string, end: Date | string): number {
-  const cleanStart = parseUTCDate(start);
-  const cleanEnd = parseUTCDate(end);
-  const diff = cleanEnd.getTime() - cleanStart.getTime();
-  return Math.round(diff / (1000 * 60 * 60 * 24));
 }

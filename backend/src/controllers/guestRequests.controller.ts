@@ -1,12 +1,15 @@
 import { Request, Response, NextFunction } from 'express';
-import { ExtendedTransactionClient, prisma } from '../config/prisma';
+import { prisma } from '../config/prisma';
 import { fireAndForget, logger } from '../utils/logger';
 import { randomUUID } from 'crypto';
 import { appCache, CACHE_KEYS, invalidateBookingCache } from '../utils/cache';
 import { sendNewRequestToAdmin, sendRequestReceivedToGuest } from '../utils/emailService';
 import { env } from '../config/env';
 import { findConflictingBooking } from '../utils/bookingConflict';
-import { parseYMDToUTCDate } from '../../../shared/dates';
+import {
+  dateOnlyToPrismaDate,
+  prismaDateToDateOnly,
+} from '../../../backend/src/config/persistance/dateAdapter';
 import { CreateGuestRequestInput } from '../../../shared/validators';
 
 export const verifyReservationEmail = async (
@@ -36,6 +39,10 @@ export const verifyReservationEmail = async (
         .send('<h1>Verifikacija neuspešna: Link je nevažeći ili je istekao rok od 2 sata.</h1>');
       return;
     }
+
+    const startYMD = prismaDateToDateOnly(targetRequest.startDate);
+    const endYMD = prismaDateToDateOnly(targetRequest.endDate);
+
     const updatedRequest = await prisma.$transaction(
       async (tx) => {
         await tx.$executeRaw`
@@ -46,8 +53,8 @@ export const verifyReservationEmail = async (
         const isConflicting = await findConflictingBooking(
           tx,
           targetRequest.apartmentId,
-          targetRequest.startDate,
-          targetRequest.endDate,
+          startYMD,
+          endYMD,
         );
         if (isConflicting) {
           throw new Error('Izabrani termin je u međuvremenu zauzet potvrđenom rezervacijom.');
@@ -89,8 +96,8 @@ export const verifyReservationEmail = async (
         guest: targetRequest.guest,
         email: targetRequest.email,
         phone: targetRequest.phone || '',
-        startDate: targetRequest.startDate,
-        endDate: targetRequest.endDate,
+        startDate: startYMD,
+        endDate: endYMD,
         apartment: targetRequest.apartment,
       }),
       {
@@ -137,14 +144,14 @@ export const createBookingRequest = async (
     const { apartmentId, guest, email, phone, startDate, endDate, capacity } =
       req.body as CreateGuestRequestInput;
 
-    const utcStartDate = parseYMDToUTCDate(startDate);
-    const utcEndDate = parseYMDToUTCDate(endDate);
+    const prismaStartDate = dateOnlyToPrismaDate(startDate);
+    const prismaEndDate = dateOnlyToPrismaDate(endDate);
     const emailTimeout = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const token = randomUUID();
 
     const newRequest = await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT id FROM "Apartment" WHERE id = ${apartmentId} FOR UPDATE`;
-      const isConflicting = await findConflictingBooking(tx, apartmentId, utcStartDate, utcEndDate);
+      const isConflicting = await findConflictingBooking(tx, apartmentId, startDate, endDate);
       if (isConflicting) {
         throw new Error('BOOKING_ALREADY_TAKEN');
       }
@@ -154,8 +161,8 @@ export const createBookingRequest = async (
           guest: guest.trim(),
           email: email.trim().toLowerCase(),
           phone: phone?.trim() || '',
-          startDate: utcStartDate,
-          endDate: utcEndDate,
+          startDate: prismaStartDate,
+          endDate: prismaEndDate,
           // DODATO (PL-06): Upis broja osoba u bazu kako bi odobravanje zahteva imalo tačan kapacitet
           capacity: Number(capacity),
           status: 'PENDING_EMAIL',
@@ -175,8 +182,8 @@ export const createBookingRequest = async (
         guest: newRequest.guest,
         email: newRequest.email,
         phone: newRequest.phone,
-        startDate: newRequest.startDate,
-        endDate: newRequest.endDate,
+        startDate: prismaDateToDateOnly(newRequest.startDate),
+        endDate: prismaDateToDateOnly(newRequest.endDate),
         apartment: newRequest.apartment,
         verificationLink,
       }),

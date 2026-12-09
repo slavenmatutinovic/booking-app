@@ -4,9 +4,10 @@ import { Request, Response, NextFunction } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { fireAndForget, logger } from '../utils/logger';
-import { ApiError } from '@shared/index';
+import { ApiError, ReservationRequest } from '@shared/index';
 import { appCache, CACHE_KEYS } from '../utils/cache';
 import { sendRequestRejectedToGuest } from '../utils/emailService';
+import { prismaDateToDateOnly } from '../../../backend/src/config/persistance/dateAdapter';
 
 type PendingRequestWithApartment = Prisma.ReservationRequestGetPayload<{
   include: { apartment: { select: { id: true; name: true } } };
@@ -25,7 +26,7 @@ export const getPendingRequests = async (
     '📋 GET /api/bookings/requests/pending — Admin panel',
   );
   try {
-    const cachedRequests = appCache.get<PendingRequestWithApartment[]>(CACHE_KEYS.PENDING_REQUESTS);
+    const cachedRequests = appCache.get<ReservationRequest[]>(CACHE_KEYS.PENDING_REQUESTS);
     if (cachedRequests) {
       res.json(cachedRequests);
       return;
@@ -35,8 +36,23 @@ export const getPendingRequests = async (
       include: { apartment: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'desc' },
     });
-    appCache.set(CACHE_KEYS.PENDING_REQUESTS, requests, 300);
-    res.json(requests);
+
+    const mappedRequests: ReservationRequest[] = requests.map((r) => ({
+      id: r.id,
+      apartmentId: r.apartmentId,
+      guest: r.guest,
+      email: r.email,
+      phone: r.phone,
+      startDate: prismaDateToDateOnly(r.startDate),
+      endDate: prismaDateToDateOnly(r.endDate),
+      status: r.status,
+      expiresAt: r.expiresAt.toISOString(),
+      createdAt: r.createdAt.toISOString(),
+      apartment: r.apartment,
+    }));
+
+    appCache.set(CACHE_KEYS.PENDING_REQUESTS, mappedRequests, 300);
+    res.json(mappedRequests);
   } catch (error) {
     logger.error({ err: error }, '❌ getPendingRequests — greška pri listanju zahteva');
     next(error);
@@ -82,8 +98,8 @@ export const rejectRequest = async (
         guest: existingRequest.guest,
         email: existingRequest.email,
         phone: safePhone,
-        startDate: existingRequest.startDate,
-        endDate: existingRequest.endDate,
+        startDate: prismaDateToDateOnly(existingRequest.startDate),
+        endDate: prismaDateToDateOnly(existingRequest.endDate),
         apartment: existingRequest.apartment,
       }),
       {

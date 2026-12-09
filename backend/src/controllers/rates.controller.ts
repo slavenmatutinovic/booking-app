@@ -1,10 +1,32 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
-import { createApartmentRateSchema } from '../validators/apartment.validator';
+import { CreateApartmentRateInput } from '../validators/apartment.validator';
 import { logger } from '../utils/logger';
 import { appCache, invalidateApartmentCache } from '../utils/cache';
 import { Prisma } from '@prisma/client';
-import { dateToYMD, parseYMDToUTCDate } from '../../../shared/dates';
+import {
+  dateOnlyToPrismaDate,
+  prismaDateToDateOnly,
+} from '../../../backend/src/config/persistance/dateAdapter';
+import { ApartmentRateData } from '../../../shared';
+
+function toRateDto(rate: {
+  id: string;
+  apartmentId: string;
+  startDate: Date;
+  endDate: Date;
+  price: Prisma.Decimal | number;
+  capacity: number;
+}): ApartmentRateData {
+  return {
+    id: rate.id,
+    apartmentId: rate.apartmentId,
+    startDate: prismaDateToDateOnly(rate.startDate),
+    endDate: prismaDateToDateOnly(rate.endDate),
+    price: Number(rate.price),
+    capacity: rate.capacity,
+  };
+}
 
 /**
  * 💰 POST /api/apartments/rates
@@ -19,18 +41,12 @@ export const createApartmentRate = async (
 
   try {
     // 🛡️ Prolazimo ceo req objekat kroz šemu
-    const validation = createApartmentRateSchema.safeParse(req.body);
-    if (!validation.success) {
-      res.status(400).json({
-        message: 'Validaciona greška',
-        errors: validation.error.format(),
-      });
-      return;
-    }
 
-    const { apartmentId, startDate, endDate, price, capacity } = validation.data.body;
-    const utcStart = parseYMDToUTCDate(String(startDate).slice(0, 10));
-    const utcEnd = parseYMDToUTCDate(String(endDate).slice(0, 10));
+    const { apartmentId, startDate, endDate, price, capacity } =
+      req.body as CreateApartmentRateInput['body'];
+
+    const prismaStart = dateOnlyToPrismaDate(startDate);
+    const prismaEnd = dateOnlyToPrismaDate(endDate);
 
     // 2. 🛡️ COLLISION INSPECTION LOOKUP:
     // Check if another configured rate block already maps over any slice of the chosen window
@@ -38,14 +54,14 @@ export const createApartmentRate = async (
       where: {
         apartmentId,
         capacity,
-        startDate: { lt: utcEnd },
-        endDate: { gt: utcStart },
+        startDate: { lt: prismaEnd },
+        endDate: { gt: prismaStart },
       },
     });
 
     if (overlappingRate) {
-      const existingStart = dateToYMD(overlappingRate.startDate);
-      const existingEnd = dateToYMD(overlappingRate.endDate);
+      const existingStart = prismaDateToDateOnly(overlappingRate.startDate);
+      const existingEnd = prismaDateToDateOnly(overlappingRate.endDate);
 
       res.status(409).json({
         error: `Izabrani period se preklapa sa već postojećim cenovnikom [${existingStart} do ${existingEnd}] koji iznosi ${overlappingRate.price}€.`,
@@ -57,8 +73,8 @@ export const createApartmentRate = async (
     const newRate = await prisma.apartmentRate.create({
       data: {
         apartmentId,
-        startDate: utcStart,
-        endDate: utcEnd,
+        startDate: prismaStart,
+        endDate: prismaEnd,
         price,
         capacity,
       },
@@ -69,7 +85,7 @@ export const createApartmentRate = async (
 
     res.status(201).json({
       message: 'Sezonski cenovnik uspešno kreiran.',
-      rate: newRate,
+      rate: toRateDto(newRate),
     });
   } catch (error) {
     logger.error({ err: error }, '❌ Greška unutar createApartmentRate kontrolera');
@@ -152,7 +168,7 @@ export const updateApartmentRate = async (
 
     res.json({
       message: 'Sezonska cena uspešno izmenjena.',
-      rate: updatedRate,
+      rate: toRateDto(updatedRate),
     });
   } catch (error) {
     logger.error({ err: error, rateId: id }, '❌ Greška unutar updateApartmentRate kontrolera');
@@ -213,13 +229,14 @@ export const getApartmentRates = async (
     });
 
     // 4. Upis u keš na 1 sat (3600 sekundi)
-    appCache.set(cacheKey, rates, 3600);
+    const mappedRates = rates.map(toRateDto);
+    appCache.set(cacheKey, mappedRates, 3600);
 
     logger.info(
       { apartmentId, count: rates.length },
       '🔍 getApartmentRates – cene uspešno učitane',
     );
-    res.json({ rates });
+    res.json({ mappedRates });
   } catch (error) {
     logger.error({ err: error, apartmentId }, '❌ Greška unutar getApartmentRates kontrolera');
     next(error);

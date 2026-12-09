@@ -1,12 +1,13 @@
 import { useMemo } from 'react';
-import { addDays, differenceInCalendarDays } from 'date-fns';
+
 import type { SelectionState, SelData } from '../types/ui';
 import type { Apartment } from '../../../shared/index';
+import { addDaysYMD, nightsBetween, YMDString } from '../../../shared/dates';
 
 // Postojeći interface zadržan bez dodavanja novih
 interface UseSelectionDataProps {
   selection: SelectionState | null;
-  days: Date[];
+  days: YMDString[];
   dayW: number;
   apartments: Apartment[];
 }
@@ -28,14 +29,14 @@ export function useSelectionData({
     const sd = days[lo];
     if (!sd) return null;
 
-    const ed = days[effectiveEndIdx] ?? addDays(sd, 1);
+    const ed = days[effectiveEndIdx] ?? addDaysYMD(sd, 1);
     const aptIdx = apartments.findIndex((a) => a.id === selection.apartmentId);
 
     return {
       startDate: sd,
       endDate: ed,
       // IZMENJENO: Tačan broj noćenja bez "+ 1" greške
-      totalDays: differenceInCalendarDays(ed, sd),
+      totalDays: nightsBetween(sd, ed),
       left: lo * dayW,
       width: (effectiveEndIdx - lo) * dayW,
       aptId: selection.apartmentId,

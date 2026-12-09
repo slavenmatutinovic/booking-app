@@ -1,15 +1,12 @@
 import { z } from 'zod';
-import { isValidYMD, nightsBetween, todayYMD } from './dates';
+import { isValidYMD, nightsBetween, parseYMDString, todayYMD, YMDString } from './dates';
 import { MAX_BOOKING_DAYS } from './index';
 
 export const ymdDateField = (errorMsg: string) =>
-  z.preprocess(
-    (val) => (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(val) ? val.slice(0, 10) : val),
-    z
-      .string({ error: errorMsg })
-      .regex(/^\d{4}-\d{2}-\d{2}$/, errorMsg)
-      .refine(isValidYMD, { message: 'Kalendarski nepostojeći datum.' }),
-  );
+  z
+    .string({ error: errorMsg })
+    .refine(isValidYMD, { message: errorMsg })
+    .transform((val): YMDString => parseYMDString(val));
 
 /**
  * Proverava redosled datuma (odlazak posle dolaska) i maksimalno trajanje (MAX_BOOKING_DAYS).

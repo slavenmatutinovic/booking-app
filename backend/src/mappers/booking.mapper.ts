@@ -1,5 +1,5 @@
 import { Booking, Apartment } from '@prisma/client';
-import { dateToYMD } from '../../../shared/dates';
+import { prismaDateToDateOnly } from '../../../backend/src/config/persistance/dateAdapter';
 import { ApiBooking } from '../../../shared/index';
 
 // DODATO (PL-08, PL-09, PL-17): Eksplicitni mapper zamenjuje globalni Prisma $extends,
@@ -11,8 +11,8 @@ export function toBookingDto(
   const base: ApiBooking = {
     id: row.id,
     apartmentId: row.apartmentId,
-    startDate: dateToYMD(row.startDate),
-    endDate: dateToYMD(row.endDate),
+    startDate: prismaDateToDateOnly(row.startDate),
+    endDate: prismaDateToDateOnly(row.endDate),
     guest: maskForPublic ? 'Zauzeto' : row.guest,
     email: maskForPublic ? '' : row.email,
     phone: maskForPublic ? null : (row.phone ?? null),

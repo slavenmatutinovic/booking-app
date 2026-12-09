@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { differenceInCalendarDays } from 'date-fns';
+
 import type { Apartment, ApiBooking } from '../../../shared/index';
 import { PALETTE } from '../../../shared/index';
 
@@ -8,28 +8,24 @@ import { getApartments } from '../api/apartments';
 import { getBookings, createBookingApi } from '../api/bookings';
 import { executeDeleteBooking, executeLogout, executeMoveBooking } from './calendarActions';
 import { remoteLogger } from '../utils/remoteLogger';
-import { parseYMDToUTCDate, dateToYMD, addDaysYMD } from '../utils/dates';
+
+import { addDaysYMD, nightsBetween, parseYMDString, YMDString } from '../../../shared/dates';
 
 function calcBookingStyle(
   b: FrontendBooking,
-  days: Date[],
+  days: YMDString[],
   dayW: number,
 ): { left: number; width: number } | null {
-  const s = parseYMDToUTCDate(b.start);
-  const e = parseYMDToUTCDate(b.end);
-  const rawFirst = days[0];
-  const rawLast = days[days.length - 1];
-  if (!rawFirst || !rawLast) return null;
+  const first = days[0];
+  const last = days[days.length - 1];
+  if (!first || !last) return null;
 
-  const first = parseYMDToUTCDate(dateToYMD(rawFirst));
-  const last = parseYMDToUTCDate(dateToYMD(rawLast));
-
-  const cs = s < first ? first : s;
-  const ce = e > last ? last : e;
+  const cs = b.start < first ? first : b.start;
+  const ce = b.end > last ? last : b.end;
   if (cs > last || ce < first) return null;
 
-  const startIdx = differenceInCalendarDays(cs, first);
-  const span = differenceInCalendarDays(ce, cs) + 1;
+  const startIdx = nightsBetween(first, cs);
+  const span = nightsBetween(cs, ce) + 1;
   const halfCell = dayW / 2;
   const leftPosition = startIdx * dayW + halfCell;
   const visualWidth = span * dayW - dayW;
@@ -38,9 +34,9 @@ function calcBookingStyle(
 
 // Postojeći interface zadržan bez dodavanja novih
 interface UseCalendarDataProps {
-  days: Date[];
+  days: YMDString[];
   dayW: number;
-  startDate: Date;
+  startDate: YMDString;
   canEdit: boolean;
   onLogout: () => void;
 }
@@ -60,12 +56,9 @@ export function useCalendarData({
   const [isDeleting, setIsDeleting] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
 
-  // IZMENJENO (PL-03 / DATE-03): Računanje vidljivog prozora [fromYMD, toYMD) na osnovu prikazanih dana u kalendaru,
-  // umesto fiksnog jednog meseca (rešava nestajanje rezervacija na prelazu meseci i pri drag & drop-u)
-  const firstVisibleDay = days[0] ?? startDate;
+  const fromYMD = days[0] ?? startDate;
   const lastVisibleDay = days[days.length - 1] ?? startDate;
-  const fromYMD = dateToYMD(firstVisibleDay);
-  const toYMD = addDaysYMD(dateToYMD(lastVisibleDay), 1);
+  const toYMD = addDaysYMD(lastVisibleDay, 1);
 
   const refreshCalendarData = useCallback(
     async (cancelledRef: { current: boolean }): Promise<void> => {
@@ -115,8 +108,8 @@ export function useCalendarData({
             id: b.id,
             apartmentId: b.apartmentId,
             // IZMENJENO: Server sada uvek vraća čist YYYY-MM-DD format
-            start: b.startDate.slice(0, 10),
-            end: b.endDate.slice(0, 10),
+            start: b.startDate,
+            end: b.endDate,
             guest: b.guest || 'Gost',
             email: b.email,
             phone: b.phone ?? null,
@@ -161,30 +154,34 @@ export function useCalendarData({
   }, [bookings, days, dayW]);
 
   const stats = useMemo<Stats>(() => {
-    const referenceDate = new Date(startDate);
-    const ms = new Date(
-      Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth(), 1, 0, 0, 0, 0),
+    const [yearStr, monthStr] = startDate.split('-');
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonth = month === 12 ? 1 : month + 1;
+
+    const monthStartYMD = parseYMDString(
+      `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-01`,
     );
-    const me = new Date(
-      Date.UTC(referenceDate.getUTCFullYear(), referenceDate.getUTCMonth() + 1, 0, 23, 59, 59, 999),
+    const nextMonthStartYMD = parseYMDString(
+      `${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}-01`,
     );
-    const monthBookings = bookings.filter((b) => {
-      const s = parseYMDToUTCDate(b.start);
-      const e = parseYMDToUTCDate(b.end);
-      return s <= me && e >= ms;
-    });
+
+    // Rezervacija koja se završava 1. u mesecu (b.end === monthStartYMD) nije uključena u taj mesec
+    const monthBookings = bookings.filter(
+      (b) => b.start < nextMonthStartYMD && b.end > monthStartYMD,
+    );
+
     const totalDays = monthBookings.reduce((sum, b) => {
-      const s = parseYMDToUTCDate(b.start);
-      const e = parseYMDToUTCDate(b.end);
-      const cs = s < ms ? ms : s;
-      const ce = e > me ? me : e;
-      const diffTime = Math.abs(ce.getTime() - cs.getTime());
-      const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      return sum + diffDays;
+      const cs = b.start < monthStartYMD ? monthStartYMD : b.start;
+      const ce = b.end > nextMonthStartYMD ? nextMonthStartYMD : b.end;
+      return sum + Math.max(0, nightsBetween(cs, ce));
     }, 0);
-    const daysInMonth = me.getUTCDate();
+
+    const daysInMonth = nightsBetween(monthStartYMD, nextMonthStartYMD);
     const safeApartmentsCount = apartments?.length || 0;
     const totalSlots = daysInMonth * safeApartmentsCount;
+
     return {
       count: monthBookings.length,
       occupancy: totalSlots > 0 ? Math.round((totalDays / totalSlots) * 100) : 0,
@@ -199,15 +196,6 @@ export function useCalendarData({
     ): Promise<void> => {
       if (!selData) throw new Error('Nije odabran period na kalendaru.');
       try {
-        // IZMENJENO (DATE-08): Korišćenje formatDate umesto toISOString().split('T')[0] (sprečava UTC pomeraj za 1 dan unazad)
-        const stringStartDate =
-          selData.startDate instanceof Date
-            ? dateToYMD(selData.startDate)
-            : String(selData.startDate).slice(0, 10);
-        const stringEndDate =
-          selData.endDate instanceof Date
-            ? dateToYMD(selData.endDate)
-            : String(selData.endDate).slice(0, 10);
         setIsCreating(true);
 
         const newBookingFromServer = await createBookingApi({
@@ -216,8 +204,8 @@ export function useCalendarData({
           email: formData.email,
           phone: formData.phone || null,
           capacity: formData.capacity,
-          startDate: stringStartDate,
-          endDate: stringEndDate,
+          startDate: selData.startDate,
+          endDate: selData.endDate,
           totalPrice,
         });
 
@@ -230,8 +218,8 @@ export function useCalendarData({
           phone: newBookingFromServer.phone ?? null,
           totalPrice: Number(newBookingFromServer.totalPrice),
           capacity: newBookingFromServer.capacity,
-          start: newBookingFromServer.startDate.slice(0, 10),
-          end: newBookingFromServer.endDate.slice(0, 10),
+          start: newBookingFromServer.startDate,
+          end: newBookingFromServer.endDate,
           color: '#3b82f6',
           isOptimistic: false,
         };
@@ -244,19 +232,18 @@ export function useCalendarData({
   );
 
   const updateBooking = useCallback(
-    async (bookingId: string, payload: { startDate: string; endDate: string }) => {
+    async (bookingId: string, payload: { startDate: YMDString; endDate: YMDString }) => {
       const currentBooking = bookings.find((b) => b.id === bookingId);
       if (!currentBooking) return;
       setBookingError(null);
-      const newStartDay = payload.startDate.slice(0, 10);
-      const newEndDay = payload.endDate.slice(0, 10);
 
       setBookings((prev) =>
-        prev.map((b) => (b.id === bookingId ? { ...b, start: newStartDay, end: newEndDay } : b)),
+        prev.map((b) =>
+          b.id === bookingId ? { ...b, start: payload.startDate, end: payload.endDate } : b,
+        ),
       );
-
       try {
-        await executeMoveBooking(bookingId, newStartDay, newEndDay, setBookings, {
+        await executeMoveBooking(bookingId, payload.startDate, payload.endDate, setBookings, {
           originalStart: currentBooking.start,
           originalEnd: currentBooking.end,
         });

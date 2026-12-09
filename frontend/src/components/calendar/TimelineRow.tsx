@@ -19,14 +19,15 @@ import type {
   BookingStylesMap,
 } from '../../types/ui';
 import { BookingBar } from '../BookingBar';
-import { dateToYMD, todayYMD } from '../../utils/dates';
+
+import { YMDString, todayYMD } from '../../../../shared/dates';
 
 // =============================================================================
 // 📋 PROPS (Potpuno usklađeni i očišćeni od prop-drilling tereta)
 // =============================================================================
 interface TimelineRowProps {
   apt: Apartment;
-  days: Date[];
+  days: YMDString[];
   dayW: number;
 
   bookings: readonly FrontendBooking[];
@@ -73,15 +74,15 @@ function TimelineRowComponent({
   const currentTodayYMD = todayYMD();
 
   const dateStrCache = useMemo(() => {
-    const cache = new Map<number, string>();
+    const cache = new Map<number, YMDString>();
     days.forEach((d, i) => {
-      cache.set(i, dateToYMD(d));
+      cache.set(i, d);
     });
     return cache;
   }, [days]); // ← Samo kada se promeni days niz
 
   const checkoutDaysSet = useMemo(() => {
-    const set = new Set<string>();
+    const set = new Set<YMDString>();
     bookings.forEach((b) => {
       set.add(b.end);
     });

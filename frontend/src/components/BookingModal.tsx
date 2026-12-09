@@ -7,7 +7,7 @@ import type { AuthUser, ApartmentRateData } from '../../../shared/index';
 // Uvozimo unutrašnje UI tipove specifične za koordinaciju kalendarske mreže
 import type { SelData } from '../types/ui';
 // Pomoćna funkcija za formatiranje datuma u kratki, lokalizirani string (npr. DD.MM)
-import { dateToYMD, formatDisplayDate } from '../utils/dates';
+import { formatDisplayDate } from '../../../shared/dates';
 // Pod-komponenta zadužena za dinamički prikaz strukture cijena po noćenjima unutar modala
 import { BookingPricePreview } from './BookingPricePreview';
 
@@ -165,8 +165,8 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   // Obrambeni osigurač: ako uvjeti nisu ispunjeni, prekidamo renderiranje i vraćamo prazno stablo
   if (!showModal || !selData) return null;
 
-  const startYMD = dateToYMD(selData.startDate);
-  const endYMD = dateToYMD(selData.endDate);
+  const startYMD = selData.startDate;
+  const endYMD = selData.endDate;
 
   // Reaktivni tekstualni natpisi koji se automatski prilagođavaju na temelju uloge prijavljenog korisnika
   const modalTitle = isAdmin ? 'Nova rezervacija' : 'Zahtev za rezervaciju';

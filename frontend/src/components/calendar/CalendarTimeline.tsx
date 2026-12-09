@@ -12,7 +12,6 @@
 // =============================================================================
 
 import React, { forwardRef, useMemo } from 'react';
-import { isSameMonth } from 'date-fns';
 import type { Apartment } from '../../../../shared/index';
 import type {
   FrontendBooking,
@@ -21,7 +20,7 @@ import type {
   BookingStylesMap,
 } from '../../types/ui';
 import { TimelineRow } from './TimelineRow';
-import { dateToYMD, todayYMD, formatDisplayDate } from '../../utils/dates';
+import { todayYMD, formatDisplayDate, YMDString } from '../../../../shared/dates';
 
 // =============================================================================
 // 🔒 STABILNA PRAZNA LISTA (module-level singleton)
@@ -43,8 +42,8 @@ import { dateToYMD, todayYMD, formatDisplayDate } from '../../utils/dates';
 const EMPTY_BOOKINGS: readonly FrontendBooking[] = Object.freeze([]);
 
 interface CalendarTimelineProps {
-  days: Date[];
-  startDate: Date;
+  days: YMDString[];
+  startDate: YMDString;
   apartments: Apartment[];
   bookings: FrontendBooking[];
   bookingStyles: BookingStylesMap;
@@ -67,8 +66,8 @@ interface CalendarTimelineProps {
 }
 
 export const CalendarTimeline = forwardRef<HTMLDivElement, CalendarTimelineProps>(
-  function CalendarTimeline(props, ref) {
-    const {
+  function CalendarTimeline(
+    {
       days,
       startDate,
       apartments,
@@ -89,31 +88,22 @@ export const CalendarTimeline = forwardRef<HTMLDivElement, CalendarTimelineProps
       deleteBooking, // ✅ Pokupljeno iz props
       isDeleting, // ✅ Pokupljeno iz props
       setScrollLeft,
-    } = props;
+    },
+    timelineRef,
+  ) {
+    const todayStr = todayYMD();
+    const todayIdx = useMemo(() => days.findIndex((d) => d === todayStr), [days, todayStr]);
+    const activeYearMonth = startDate.slice(0, 7);
 
     const bookingsByApartment = useMemo(() => {
       const map = new Map<string, FrontendBooking[]>();
-
-      for (const b of bookings) {
-        const existing = map.get(b.apartmentId);
-        if (existing) {
-          // Grupa već postoji → samo dodaj (bez alokacije novog niza)
-          existing.push(b);
-        } else {
-          // Prva rezervacija za ovaj apartman → kreiraj grupu
-          map.set(b.apartmentId, [b]);
-        }
-      }
-
+      bookings.forEach((b) => {
+        const list = map.get(b.apartmentId);
+        if (list) list.push(b);
+        else map.set(b.apartmentId, [b]);
+      });
       return map;
     }, [bookings]);
-
-    // Indeks "danas" kolone za vertikalnu liniju
-    const todayStr = todayYMD();
-    const todayIdx = useMemo(
-      () => days.findIndex((d) => dateToYMD(d) === todayStr),
-      [days, todayStr],
-    );
 
     if (import.meta.env.DEV) {
       const grouped = [...bookingsByApartment.values()].reduce((s, a) => s + a.length, 0);
@@ -125,16 +115,16 @@ export const CalendarTimeline = forwardRef<HTMLDivElement, CalendarTimelineProps
 
     return (
       <div
-        ref={ref}
+        ref={timelineRef}
         className="timeline"
         onScroll={(e) => setScrollLeft(e.currentTarget.scrollLeft)}
       >
         {/* ── Header: datumi ──────────────────────────────────────────── */}
         <div className="timeline-header">
           {days.map((day, i) => {
-            const dayYMD = dateToYMD(day);
+            const dayYMD = day;
             const isT = dayYMD === todayStr;
-            const inMonth = isSameMonth(day, startDate);
+            const inMonth = dayYMD.startsWith(activeYearMonth);
             return (
               <div key={i} className={`day-header${isT ? ' today' : ''}`}>
                 <span className={`day-number${isT ? ' today' : ''}${!inMonth ? ' outside' : ''}`}>
