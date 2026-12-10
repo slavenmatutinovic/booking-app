@@ -64,7 +64,7 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
   }
 };
 // ─── POST /api/auth/logout ─────────────────────────────────────────────────────
-export const logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+export const logout = async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
   const userId = req.user?.userId;
   if (userId) {
     logger.info({ userId }, '🚪 Korisnik se odjavio - token se poništava');

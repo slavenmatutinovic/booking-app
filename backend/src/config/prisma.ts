@@ -38,33 +38,30 @@ function createExtendedPrismaClient(pool: pg.Pool) {
 
 let prismaInstance: ReturnType<typeof createExtendedPrismaClient>;
 
+let poolInstance: pg.Pool | undefined;
+
 if (!globalForPrisma.prisma) {
-  const pool = new pg.Pool({
+  const poolInstance = new pg.Pool({
     connectionString: env.DATABASE_URL,
     max: 10,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 2000,
   });
 
-  prismaInstance = createExtendedPrismaClient(pool);
+  prismaInstance = createExtendedPrismaClient(poolInstance);
 
   if (env.NODE_ENV !== 'production') {
     globalForPrisma.prisma = prismaInstance;
   }
-
-  process.on('SIGINT', async () => {
-    logger.info('🛑 Zatvaranje konekcija...');
-    await prismaInstance.$disconnect();
-    await pool.end();
-    process.exit(0);
-  });
-  process.on('SIGTERM', async () => {
-    await prismaInstance.$disconnect();
-    await pool.end();
-    process.exit(0);
-  });
 } else {
   prismaInstance = globalForPrisma.prisma;
 }
+
+export const disconnectPrisma = async (): Promise<void> => {
+  await prismaInstance.$disconnect();
+  if (poolInstance) {
+    await poolInstance.end();
+  }
+};
 
 export const prisma = prismaInstance;

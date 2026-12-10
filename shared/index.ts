@@ -153,7 +153,7 @@ export interface ApiError {
 /** Odgovor za GET /api/bookings sa paginacijom */
 export interface BookingsResponse {
   bookings: ApiBooking[];
-  nextCursor?: string;
+  nextCursor?: string | null;
 }
 
 // =============================================================================

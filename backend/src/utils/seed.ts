@@ -116,8 +116,8 @@ async function main() {
         guest: b.guest,
         phone: '+381601234567', // Obavezno polje iz vaše Prisma šeme
         email: `${b.guest.toLowerCase().replace(' ', '')}@booking.local`, // Opciono polje
-        startDate: dateOnlyToPrismaDate(parseYMDString('2026-09-01')),
-        endDate: dateOnlyToPrismaDate(parseYMDString('2026-09-01')),
+        startDate: dateOnlyToPrismaDate(parseYMDString(b.start)),
+        endDate: dateOnlyToPrismaDate(parseYMDString(b.end)),
         status: 'CONFIRMED', // Podrazumevani status iz enuma
         totalPrice: 0,
         capacity: 2,

@@ -27,7 +27,7 @@ import './BookingCalendar.css';
 import { createPortal } from 'react-dom';
 import type { AuthUser } from '../../../shared/index';
 import { addDaysYMD, todayYMD, YMDString } from '../../../shared/dates';
-import type { SelectionState, DraggingState } from '../types/ui';
+import type { SelectionState } from '../types/ui';
 
 import { useCalendarData } from '../hooks/useCalendarData';
 import { useCalendarLayout } from '../hooks/useCalendarLayout';
@@ -165,29 +165,6 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
     return () => window.removeEventListener('keydown', fn);
   }, []);
 
-  // ── Kreiramo adapter koji usklađuje startDrag sa potrebama CalendarTimeline ──
-  const handleSetDragging = useCallback(
-    (state: DraggingState | null) => {
-      if (state === null) {
-        // Ako timeline šalje null (kraj ili otkazivanje), čistimo interno stanje kuke
-        // (useDragDrop unutar handleGlobalMouseUp već čisti stanje, ali ovo osigurava tipove)
-        document.documentElement.style.removeProperty('--drag-offset-x');
-      } else {
-        // Ako stigne stvarni objekat, pokrećemo tvoj startDrag iz kuke
-        startDrag({
-          bookingId: state.bookingId,
-          apartmentId: state.apartmentId,
-          startX: state.startX,
-          originalStart: state.originalStart,
-          originalEnd: state.originalEnd,
-          // Ako si prebacio kapacitet u BookingData model, čitamo ga živog, u suprotnom fallback je 2
-          capacity: Number(state.capacity || 2),
-        });
-      }
-    },
-    [startDrag],
-  );
-
   const memorizedActiveRates = React.useMemo(() => {
     if (!selData || !selData.aptId) return [];
     const currentApt = apartments.find((a) => a.id === selData.aptId);
@@ -227,7 +204,9 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
           isSelecting={isSelecting}
           setIsSelecting={setIsSelecting}
           dragging={dragging}
-          setDragging={handleSetDragging}
+          setDragging={(s) => {
+            if (s) startDrag(s);
+          }}
           dragValid={dragValid}
           hoveredId={hoveredId}
           setHoveredId={setHoveredId}
@@ -298,7 +277,7 @@ export default function BookingCalendar({ currentUser, onLogout }: BookingCalend
                 fontWeight: 'normal',
               }}
             >
-              ({dragging.currentStart} do {dragging.currentEndStr}) • {dragging.capacity} os.
+              ({dragging.currentStart} do {dragging.currentEnd}) • {dragging.capacity} os.
             </div>
           </div>,
           document.body, // Safely injects into global viewport window tracking frame spaces

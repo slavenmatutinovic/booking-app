@@ -1,6 +1,7 @@
 // =============================================================================
 // ⚙️ D:\booking-app\playwright.config.ts (Zero-Dependency Clean Version)
 // =============================================================================
+
 import { defineConfig, devices } from '@playwright/test';
 
 export default defineConfig({
@@ -15,7 +16,25 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    launchOptions: {
+      slowMo: 600,
+    },
   },
+
+  webServer: [
+    {
+      command: 'npm --prefix backend run dev',
+      url: 'http://localhost:4000/api/health',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+    {
+      command: 'npm --prefix frontend run dev',
+      url: 'http://localhost:5173',
+      reuseExistingServer: !process.env.CI,
+      timeout: 30_000,
+    },
+  ],
 
   projects: [
     {

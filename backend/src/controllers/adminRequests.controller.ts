@@ -4,7 +4,7 @@ import { Request, Response, NextFunction } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import { fireAndForget, logger } from '../utils/logger';
-import { ApiError, ReservationRequest } from '@shared/index';
+import { ApiError, ReservationRequest } from '../../../shared/index';
 import { appCache, CACHE_KEYS } from '../utils/cache';
 import { sendRequestRejectedToGuest } from '../utils/emailService';
 import { prismaDateToDateOnly } from '../../../backend/src/config/persistance/dateAdapter';

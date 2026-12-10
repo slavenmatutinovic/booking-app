@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
+import { createGracefulShutdown } from '../server';
 
 // 1. MOCK AUTH MIDDLEWARE
 jest.mock('../middleware/authMiddleware', () => ({
@@ -370,5 +371,211 @@ describe('🔒 Validacija i edge cases', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/email/i);
+  });
+});
+
+describe('🛑 Graceful Shutdown (DEP-06)', () => {
+  it('T16 — Zatvara HTTP server PRE zatvaranja baze i izlazi sa kodom 0', async () => {
+    const callOrder: string[] = [];
+
+    const mockServer = {
+      listening: true,
+      close: jest.fn((cb?: (err?: Error) => void) => {
+        callOrder.push('http:close');
+        cb?.();
+      }),
+    };
+
+    const mockDisconnectDb = jest.fn(async () => {
+      callOrder.push('db:disconnect');
+    });
+
+    const mockExit = jest.fn();
+
+    const shutdown = createGracefulShutdown({
+      server: mockServer,
+      disconnectDb: mockDisconnectDb,
+      onExit: mockExit,
+    });
+
+    await shutdown('SIGTERM');
+
+    expect(callOrder).toEqual(['http:close', 'db:disconnect']);
+    expect(mockServer.close).toHaveBeenCalledTimes(1);
+    expect(mockDisconnectDb).toHaveBeenCalledTimes(1);
+    expect(mockExit).toHaveBeenCalledWith(0);
+  });
+
+  it('T17 — Ignoriše duple signale i izlazi sa kodom 1 ako gašenje baze padne', async () => {
+    const mockServer = {
+      listening: true,
+      close: jest.fn((cb?: (err?: Error) => void) => cb?.()),
+    };
+    const mockDisconnectDb = jest.fn(async () => {
+      throw new Error('DB disconnect error');
+    });
+    const mockExit = jest.fn();
+
+    const shutdown = createGracefulShutdown({
+      server: mockServer,
+      disconnectDb: mockDisconnectDb,
+      onExit: mockExit,
+    });
+
+    await Promise.all([shutdown('SIGTERM'), shutdown('SIGINT')]);
+
+    expect(mockServer.close).toHaveBeenCalledTimes(1);
+    expect(mockDisconnectDb).toHaveBeenCalledTimes(1);
+    expect(mockExit).toHaveBeenCalledWith(1);
+  });
+});
+// [NOVO] Integracioni test za PostgreSQL EXCLUDE constraint (kod 23P01)
+describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () => {
+  beforeAll(async () => {
+    // Osiguravamo da test baza (koju priprema prisma db push) ima iste GiST constraint-e kao migracija
+    await prisma.$executeRawUnsafe(`CREATE EXTENSION IF NOT EXISTS btree_gist;`);
+
+    await prisma.$executeRawUnsafe(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'Booking_no_overlapping_confirmed_dates'
+        ) THEN
+          ALTER TABLE "Booking"
+          ADD CONSTRAINT "Booking_no_overlapping_confirmed_dates"
+          EXCLUDE USING gist (
+            "apartmentId" WITH =,
+            daterange("startDate", "endDate", '[)') WITH &&
+          )
+          WHERE ("status" = 'CONFIRMED');
+        END IF;
+      END $$;
+    `);
+
+    await prisma.$executeRawUnsafe(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'ApartmentRate_no_overlapping_dates_per_capacity'
+        ) THEN
+          ALTER TABLE "ApartmentRate"
+          ADD CONSTRAINT "ApartmentRate_no_overlapping_dates_per_capacity"
+          EXCLUDE USING gist (
+            "apartmentId" WITH =,
+            "capacity" WITH =,
+            daterange("startDate", "endDate", '[)') WITH &&
+          );
+        END IF;
+      END $$;
+    `);
+  });
+
+  it('T18 — Direktno bacanje PostgreSQL greške 23P01 pri upisu preklapajuće CONFIRMED rezervacije', async () => {
+    // 1. Upisujemo prvu potvrđenu rezervaciju direktno kroz Prisma (zaobilazeći aplikacioni lock)
+    await prisma.booking.create({
+      data: {
+        apartmentId: testApartmentId,
+        guest: 'Prvi Gost DB',
+        email: 'prvi-db@example.com',
+        startDate: new Date('2027-06-10T00:00:00.000Z'),
+        endDate: new Date('2027-06-15T00:00:00.000Z'),
+        status: 'CONFIRMED',
+        totalPrice: 500,
+        capacity: 2,
+      },
+    });
+
+    // 2. Pokušavamo direktan upis preklapajuće rezervacije [2027-06-12, 2027-06-18)
+    let caughtError: unknown;
+    try {
+      await prisma.booking.create({
+        data: {
+          apartmentId: testApartmentId,
+          guest: 'Drugi Gost DB',
+          email: 'drugi-db@example.com',
+          startDate: new Date('2027-06-12T00:00:00.000Z'),
+          endDate: new Date('2027-06-18T00:00:00.000Z'),
+          status: 'CONFIRMED',
+          totalPrice: 600,
+          capacity: 2,
+        },
+      });
+    } catch (err) {
+      caughtError = err;
+    }
+
+    expect(caughtError).toBeDefined();
+    // Proveravamo da li greška ili njen uzrok (driver adapter) sadrži PostgreSQL kod 23P01
+    const serializedError = JSON.stringify(
+      caughtError,
+      Object.getOwnPropertyNames(caughtError as object),
+    );
+    expect(serializedError).toMatch(/23P01|Booking_no_overlapping_confirmed_dates/);
+  });
+
+  it('T19 — Dozvoljava susednu rezervaciju (check-out = check-in) i otkazanu (CANCELLED) rezervaciju', async () => {
+    // Susedni termin [2027-06-15, 2027-06-20) — počinje tačno na dan odjave prethodne (poluotvoreni interval '[)')
+    const adjacentBooking = await prisma.booking.create({
+      data: {
+        apartmentId: testApartmentId,
+        guest: 'Susedni Gost DB',
+        email: 'sused-db@example.com',
+        startDate: new Date('2027-06-15T00:00:00.000Z'),
+        endDate: new Date('2027-06-20T00:00:00.000Z'),
+        status: 'CONFIRMED',
+        totalPrice: 500,
+        capacity: 2,
+      },
+    });
+    expect(adjacentBooking.id).toBeDefined();
+
+    // Preklapajući termin [2027-06-11, 2027-06-14) sa statusom CANCELLED mora proći zbog WHERE ("status" = 'CONFIRMED')
+    const cancelledBooking = await prisma.booking.create({
+      data: {
+        apartmentId: testApartmentId,
+        guest: 'Otkazani Gost DB',
+        email: 'otkazan-db@example.com',
+        startDate: new Date('2027-06-11T00:00:00.000Z'),
+        endDate: new Date('2027-06-14T00:00:00.000Z'),
+        status: 'CANCELLED',
+        totalPrice: 300,
+        capacity: 2,
+      },
+    });
+    expect(cancelledBooking.id).toBeDefined();
+  });
+
+  it('T20 — Direktno bacanje greške 23P01 pri preklapanju sezonskih cena za isti kapacitet', async () => {
+    await prisma.apartmentRate.create({
+      data: {
+        apartmentId: testApartmentId,
+        startDate: new Date('2027-07-01T00:00:00.000Z'),
+        endDate: new Date('2027-08-01T00:00:00.000Z'),
+        price: 120,
+        capacity: 2,
+      },
+    });
+
+    let caughtError: unknown;
+    try {
+      await prisma.apartmentRate.create({
+        data: {
+          apartmentId: testApartmentId,
+          startDate: new Date('2027-07-15T00:00:00.000Z'),
+          endDate: new Date('2027-08-15T00:00:00.000Z'),
+          price: 150,
+          capacity: 2,
+        },
+      });
+    } catch (err) {
+      caughtError = err;
+    }
+
+    expect(caughtError).toBeDefined();
+    const serializedError = JSON.stringify(
+      caughtError,
+      Object.getOwnPropertyNames(caughtError as object),
+    );
+    expect(serializedError).toMatch(/23P01|ApartmentRate_no_overlapping_dates_per_capacity/);
   });
 });

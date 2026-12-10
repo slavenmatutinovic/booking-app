@@ -5,7 +5,13 @@
   "main": "index.js",
   "scripts": {
     "dev": "concurrently \"cd backend && npm run dev\" \"cd frontend && npm run dev\" --names \"backend,frontend\" --prefix-colors \"cyan,magenta\"",
-    "lint": "eslint . --ext .ts,.tsx",
+    "build": "cd backend && npm run build && cd ../frontend && npm run build",
+    "db:migrate:deploy": "cd backend && npm run db:migrate:deploy",
+    "db:migrate:status": "cd backend && npm run db:migrate:status",
+    "e2e": "npx --prefix backend dotenv -e backend/.env -- playwright test",
+    "e2e:headed": "npx --prefix backend dotenv -e backend/.env -- playwright test --headed ",
+    "e2e:ui": "npx --prefix backend dotenv -e backend/.env -- playwright test --ui",
+    "lint": "eslint .",
     "format": "prettier --write ."
   },
   "keywords": [],

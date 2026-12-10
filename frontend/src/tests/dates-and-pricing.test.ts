@@ -1,190 +1,105 @@
-// =============================================================================
-// 🧪 frontend/src/tests/dates-and-pricing.test.ts (Vitest Timezone Safe)
-// =============================================================================
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { ApartmentRateData } from '../../../shared';
+import { describe, it, expect } from 'vitest';
+import { renderHook } from '@testing-library/react';
+// [IZMENA] Uvezeni stvarni moduli iz shared/dates i shared/pricing umesto nepostojećih ../utils/dates i ../utils/pricingCalculator
+import {
+  parseYMDString,
+  isValidYMD,
+  nightsBetween,
+  addDaysYMD,
+  intervalsOverlap,
+} from '../../../shared/dates';
+import { calculateStayPriceShared } from '../../../shared/pricing';
+import type { ApartmentRateData } from '../../../shared/index';
+import { useSelectionData } from '../hooks/useSelectionData';
 
-// =============================================================================
-// §1 — parseDateStr: timezone sigurnost
-// =============================================================================
+describe('Frontend Date-Only Standard (shared/dates.ts)', () => {
+  it('validira ispravne YYYY-MM-DD datume i odbija ISO datetime / nepostojeće datume', () => {
+    expect(isValidYMD('2028-02-29')).toBe(true);
+    expect(parseYMDString('2027-04-22')).toBe('2027-04-22');
 
-describe('parseDateStr — timezone sigurnost', () => {
-  // 🛡️ BROWSER-SAFE ACCESSIBILITY: Read the environment property using a safe generic object contract
-  const globalEnv = (globalThis as Record<string, unknown>).process as
-    | Record<string, unknown>
-    | undefined;
-  const originalTZ =
-    globalEnv?.env && typeof globalEnv.env === 'object'
-      ? (globalEnv.env as Record<string, unknown>).TZ
-      : undefined;
-
-  beforeEach(() => {
-    // Clear out module system cache boundaries cleanly before tests
-    vi.resetModules();
+    expect(isValidYMD('2027-02-29')).toBe(false);
+    expect(isValidYMD('2027-02-31')).toBe(false);
+    expect(isValidYMD('2027-04-22T00:00:00.000Z')).toBe(false);
+    expect(() => parseYMDString('2027-04-22T00:00:00.000Z')).toThrow();
   });
 
-  afterEach(() => {
-    // Restore the system ambient timezone tracking value safely using safe mappings
-    if (globalEnv?.env && typeof globalEnv.env === 'object') {
-      (globalEnv.env as Record<string, unknown>).TZ = originalTZ;
-    }
+  it('računa tačan broj noćenja za poluotvoreni interval [start, end) bez +1 greške', () => {
+    const start = parseYMDString('2027-04-22');
+    const end = parseYMDString('2027-04-25');
+    expect(nightsBetween(start, end)).toBe(3);
   });
 
-  it('ne pomera datum na mašinama u UTC-1 do UTC+14 zonama', async () => {
-    const { parseDateStr } = await import('../utils/dates');
+  it('proverava preklapanje intervala [22, 25) i [25, 28) bez konflikta', () => {
+    const a = { startDate: parseYMDString('2027-04-22'), endDate: parseYMDString('2027-04-25') };
+    const b = { startDate: parseYMDString('2027-04-25'), endDate: parseYMDString('2027-04-28') };
+    const c = { startDate: parseYMDString('2027-04-24'), endDate: parseYMDString('2027-04-28') };
 
-    // Matrix profiles testing structural timezone stability boundaries
-    const simulatedZones = [
-      'America/New_York',
-      'UTC',
-      'Europe/Belgrade',
-      'Asia/Tokyo',
-      'Pacific/Kiritimati',
-    ];
-    const cases = ['2026-01-01', '2026-06-15', '2026-12-31', '2027-02-28'];
-
-    for (const zone of simulatedZones) {
-      // ✅ FIXED: Safely assigning the simulated timezone property via runtime environment proxies
-      if (globalEnv?.env && typeof globalEnv.env === 'object') {
-        (globalEnv.env as Record<string, unknown>).TZ = zone;
-      }
-
-      for (const str of cases) {
-        const parts = str.split('-');
-        const y = parseInt(parts[0] ?? '0', 10);
-        const m = parseInt(parts[1] ?? '0', 10);
-        const d = parseInt(parts[2] ?? '0', 10);
-
-        const date = parseDateStr(str);
-
-        expect(date.getFullYear()).toBe(y);
-        expect(date.getMonth()).toBe(m - 1);
-        expect(date.getDate()).toBe(d);
-      }
-    }
-  });
-
-  it('naspram new Date(str) koji može pomeriti datum', async () => {
-    const { parseDateStr } = await import('../utils/dates');
-    const safe = parseDateStr('2026-01-01');
-
-    expect(safe.getDate()).toBe(1);
-    expect(safe.getMonth()).toBe(0);
-    expect(safe.getFullYear()).toBe(2026);
+    expect(intervalsOverlap(a, b)).toBe(false);
+    expect(intervalsOverlap(a, c)).toBe(true);
   });
 });
 
-it('naspram new Date(str) koji može pomeriti datum', async () => {
-  const { parseDateStr } = await import('../utils/dates');
-  const safe = parseDateStr('2026-01-01');
-
-  expect(safe.getDate()).toBe(1);
-  expect(safe.getMonth()).toBe(0);
-  expect(safe.getFullYear()).toBe(2026);
-});
-
-// =============================================================================
-// §2 — calculateClientDynamicPrice
-// =============================================================================
-
-describe('calculateClientDynamicPrice', () => {
-  // Striktno tipizirane lažne stope izvučene iz shared ugovora, bez 'any'
-  const mockRates: ApartmentRateData[] = [
+describe('Frontend Kalkulator cena (shared/pricing.ts)', () => {
+  const sampleRates: ApartmentRateData[] = [
     {
-      id: 'rate-summer-2',
+      id: 'rate-june',
       apartmentId: 'apt-1',
-      startDate: '2027-07-01T00:00:00.000Z',
-      endDate: '2027-08-31T23:59:59.999Z',
-      price: 120,
+      startDate: parseYMDString('2027-06-01'),
+      endDate: parseYMDString('2027-07-01'),
+      price: 100,
       capacity: 2,
     },
     {
-      id: 'rate-summer-3',
+      id: 'rate-july',
       apartmentId: 'apt-1',
-      startDate: '2027-07-01T00:00:00.000Z',
-      endDate: '2027-08-31T23:59:59.999Z',
+      startDate: parseYMDString('2027-07-01'),
+      endDate: parseYMDString('2027-08-01'),
       price: 150,
-      capacity: 3,
+      capacity: 2,
     },
   ];
 
-  it('T01 — Vraća tačnu cenu za 5 noći sa capacity=2', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice('2027-07-10', '2027-07-15', mockRates, 0, 2);
-
-    expect(result.totalNights).toBe(5);
-    expect(result.totalPrice).toBe(600); // 5 × 120
-    expect(result.hasUnconfiguredDays).toBe(false);
+  it('računa cenu boravka preko prelaza sezona (jun -> jul)', () => {
+    // 29. jun i 30. jun (2 × 100€) + 1. jul i 2. jul (2 × 150€) = 500€
+    const total = calculateStayPriceShared({
+      rates: sampleRates,
+      startDateInput: parseYMDString('2027-06-29'),
+      totalNights: 4,
+      bookingCapacity: 2,
+      returnBreakdown: false,
+    });
+    expect(total).toBe(500);
   });
 
-  it('T02 — Vraća tačnu cenu za capacity=3', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice('2027-07-10', '2027-07-15', mockRates, 0, 3);
-
-    expect(result.totalNights).toBe(5);
-    expect(result.totalPrice).toBe(750); // 5 × 150
-  });
-
-  it('T03 — hasUnconfiguredDays=true kada nema stope za datum', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice(
-      '2027-06-28', // 3 dana van sezone (28, 29, 30. jun)
-      '2027-07-03', // 3 dana u sezoni (1, 2, 3. jul)
-      mockRates,
-      0,
-      2,
-    );
-
-    expect(result.totalNights).toBe(5);
-    expect(result.hasUnconfiguredDays).toBe(true);
-    expect(result.breakdown.length).toBe(5);
-    expect(result.breakdown[0].price).toBe(0);
-    expect(result.breakdown[3].price).toBe(120);
-  });
-
-  it('T04 — totalNights=0 za isti start i end', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice('2027-07-10', '2027-07-10', mockRates, 0, 2);
-
-    expect(result.totalNights).toBe(0);
-    expect(result.totalPrice).toBe(0);
-  });
-
-  it('T05 — fallbackPrice korišćen kada nema stope', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice(
-      '2027-10-01',
-      '2027-10-03',
-      mockRates,
-      50, // fallback = 50€
-      2,
-    );
-
-    expect(result.totalPrice).toBe(100); // 2 noći × 50€
+  it('baca PRICING_FAILED ako nedostaje cena za izabrani datum ili kapacitet', () => {
+    expect(() =>
+      calculateStayPriceShared({
+        rates: sampleRates,
+        startDateInput: parseYMDString('2027-08-05'),
+        totalNights: 2,
+        bookingCapacity: 2,
+      }),
+    ).toThrow('PRICING_FAILED');
   });
 });
 
-// =============================================================================
-// §3 — Konzistentnost između frontend i backend datuma
-// =============================================================================
+describe('Kalendar selekcija — poslednji vidljivi dan u viewport-u (Tačka 3.6)', () => {
+  it('dozvoljava selekciju na poslednjem vidljivom danu sa checkout-om izvan trenutnog viewport-a', () => {
+    const firstDay = parseYMDString('2027-06-01');
+    const days = Array.from({ length: 30 }, (_, i) => addDaysYMD(firstDay, i)); // 2027-06-01 .. 2027-06-30
 
-describe('Konzistentnost datuma frontend ↔ backend', () => {
-  it('Datum selektovan u kalendaru je isti koji se šalje na server', async () => {
-    const { parseDateStr, formatDate } = await import('../utils/dates');
-    const selectedDate = parseDateStr('2027-07-15');
+    const { result } = renderHook(() =>
+      useSelectionData({
+        selection: { apartmentId: 'apt-1', startIndex: 29, endIndex: 29 },
+        days,
+        dayW: 46,
+        apartments: [{ id: 'apt-1', name: 'Apartman 1' }],
+      }),
+    );
 
-    expect(formatDate(selectedDate)).toBe('2027-07-15');
-  });
-
-  it('ISO string iz API-ja parsira u tačan lokalni datum', async () => {
-    const { parseDateStr } = await import('../utils/dates');
-    const apiResponse = '2027-07-15T00:00:00.000Z';
-    const datePart = apiResponse.split('T')[0] ?? '';
-
-    const localDate = parseDateStr(datePart);
-
-    expect(localDate.getFullYear()).toBe(2027);
-    expect(localDate.getMonth()).toBe(6); // Jul je indeks 6
-    expect(localDate.getDate()).toBe(15);
+    expect(result.current).not.toBeNull();
+    expect(result.current?.startDate).toBe('2027-06-30');
+    expect(result.current?.endDate).toBe('2027-07-01'); // Dan izvan trenutnog viewport-a
+    expect(result.current?.totalDays).toBe(1);
   });
 });

@@ -4,7 +4,7 @@ import { prisma } from '../config/prisma';
 import { logger } from '../utils/logger';
 import { Prisma } from '@prisma/client';
 // [IZMENA] Vraćen nedostajući import za ApiBooking iz shared/index
-import { ApiBooking } from '../../../shared/index';
+import { ApiBooking, BookingsResponse } from '../../../shared/index';
 import { appCache, CACHE_KEYS } from '../utils/cache';
 import { isValidYMD } from '../../../shared/dates';
 import { toBookingDto } from '../mappers/booking.mapper';
@@ -50,9 +50,9 @@ export const getBookings = async (
   const cacheKey = `${CACHE_KEYS.BOOKINGS(safeFrom, safeTo, safeApartmentId)}:${isAdmin ? 'admin' : 'public'}:${safeStatus ?? 'default'}`;
 
   try {
-    const cachedBookings = appCache.get<ApiBooking[]>(cacheKey);
-    if (cachedBookings) {
-      res.json(cachedBookings);
+    const cachedEnvelope = appCache.get<BookingsResponse>(cacheKey);
+    if (cachedEnvelope) {
+      res.json(cachedEnvelope);
       return;
     }
 
@@ -89,7 +89,12 @@ export const getBookings = async (
 
     const mappedBookings: ApiBooking[] = bookings.map((b) => toBookingDto(b, !isAdmin));
 
-    appCache.set(cacheKey, mappedBookings, 60);
+    const responseEnvelope: BookingsResponse = {
+      bookings: mappedBookings,
+      nextCursor: null,
+    };
+
+    appCache.set(cacheKey, responseEnvelope, 60);
 
     logger.debug(
       { count: mappedBookings.length, isAdmin, from: safeFrom, to: safeTo },
@@ -97,7 +102,7 @@ export const getBookings = async (
     );
 
     // [IZMENA] Vraćamo direktan niz ApiBooking[] umesto { bookings: mappedBookings }
-    res.json(mappedBookings);
+    res.json(responseEnvelope);
   } catch (error) {
     logger.error({ err: error }, '❌ Greška unutar getBookings kontrolera');
     next(error);

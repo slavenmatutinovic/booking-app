@@ -50,7 +50,32 @@
 //
 // Fallback na localhost za slučaj da .env fajl nedostaje u development okruženju.
 // U produkciji, bez VITE_API_URL, fetch bi pogodio pogrešan server — proveriti!
-const API_BASE_URL = (import.meta.env.VITE_API_URL as string) || 'http://localhost:4000/api';
+
+export function resolveApiBaseUrl(env: { PROD?: boolean; VITE_API_URL?: string }): string {
+  const configuredUrl = env.VITE_API_URL?.trim();
+
+  if (env.PROD) {
+    if (configuredUrl) {
+      // Zaštita: sprečava da produkcijski build slučajno povuče localhost iz pogrešnog .env fajla
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(configuredUrl)) {
+        throw new Error(
+          'KRITIČNA KONFIGURACIJA (DEP-04): VITE_API_URL u produkciji ne sme pokazivati na localhost.',
+        );
+      }
+      return configuredUrl.replace(/\/+$/, '');
+    }
+    // Podrazumevani bezbedan fallback iza istog reverse proxy-ja (Nginx / Caddy / Cloudflare)
+    return '/api';
+  }
+
+  // U lokalnom razvoju (DEV) dozvoljen je fallback na lokalni backend port
+  return (configuredUrl || 'http://localhost:4000/api').replace(/\/+$/, '');
+}
+
+export const API_BASE_URL = resolveApiBaseUrl({
+  PROD: import.meta.env.PROD,
+  VITE_API_URL: import.meta.env.VITE_API_URL,
+});
 
 // =============================================================================
 // 🌐 apiFetch — Centralizovani fetch wrapper

@@ -18,86 +18,158 @@
 import { z } from 'zod';
 import 'dotenv/config'; // Osigurava da su .env varijable učitane pre provere
 
-const envSchema = z.object({
-  // ─── Baza podataka ───────────────────────────────────────────────────────
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL je obavezna varijabla'),
-  // Koristi se .min(1) jer .url() zna da odbaci postgresql:// protokole
+const isLocalhostUrl = (urlStr: string): boolean => {
+  try {
+    const { hostname } = new URL(urlStr);
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    );
+  } catch {
+    return false;
+  }
+};
 
-  // ─── JWT autentikacija ───────────────────────────────────────────────────
-  // min(32) zahteva bar 256-bit ključ — ispod toga JWT nije bezbedan
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET mora imati najmanje 32 karaktera za bezbednost'),
+const envSchema = z
+  .object({
+    // ─── Baza podataka ───────────────────────────────────────────────────────
+    DATABASE_URL: z.string().min(1, 'DATABASE_URL je obavezna varijabla'),
+    // Koristi se .min(1) jer .url() zna da odbaci postgresql:// protokole
 
-  // ─── Server ──────────────────────────────────────────────────────────────
-  PORT: z.coerce.number().default(4000),
-  // z.coerce.number() uspešno pretvara string "4000" iz .env-a u pravi broj
+    // ─── JWT autentikacija ───────────────────────────────────────────────────
+    // min(32) zahteva bar 256-bit ključ — ispod toga JWT nije bezbedan
+    JWT_SECRET: z.string().min(32, 'JWT_SECRET mora imati najmanje 32 karaktera za bezbednost'),
 
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    // ─── Server ──────────────────────────────────────────────────────────────
+    PORT: z.coerce.number().default(4000),
+    // z.coerce.number() uspešno pretvara string "4000" iz .env-a u pravi broj
 
-  BACKEND_URL: z
-    .string()
-    .url({ message: 'BACKEND_URL mora biti validan URL format (npr. https://mojsajt.com)' })
-    .default('http://localhost:4000'), // Synchronized with your global port configuration fallback
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
 
-  // ✅ ISPRAVLJENO: Izmenjeno sa z.url() na z.string().url() jer z.url() ne postoji u Zod v4!
-  FRONTEND_URL: z
-    .string()
-    .url({ message: 'FRONTEND_URL mora biti validan URL format.' })
-    .default('http://localhost:5173'),
+    BACKEND_URL: z
+      .string()
+      .url({ message: 'BACKEND_URL mora biti validan URL format (npr. https://mojsajt.com)' })
+      .optional(),
 
-  // ─── Seed lozinka (za db:seed komandu) ───────────────────────────────────
-  ADMIN_SEED_PASSWORD: z.string().min(4).optional(),
+    // [IZMENA] Uklonjen bezuslovni .default('http://localhost:5173') — sada je .optional() dok se ne proveri NODE_ENV
+    FRONTEND_URL: z
+      .string()
+      .url({ message: 'FRONTEND_URL mora biti validan URL format (npr. https://mojsajt.com)' })
+      .optional(),
+    // ─── Seed lozinka (za db:seed komandu) ───────────────────────────────────
+    ADMIN_SEED_PASSWORD: z.string().min(4).optional(),
 
-  // ─── Email (SMTP) ─────────────────────────────────────────────────────────
-  //
-  // Sve SMTP varijable su opcionalne. Ako SMTP_HOST, SMTP_USER ili SMTP_PASS
-  // nedostaju, emailService.ts će logujući upozorenje i preskočiti slanje.
-  //
-  // Gmail primer:
-  //   SMTP_HOST=smtp.gmail.com
-  //   SMTP_PORT=587
-  //   SMTP_SECURE=false        # true za port 465 (SSL), false za 587 (STARTTLS)
-  //   SMTP_USER=vaš.email@gmail.com
-  //   SMTP_PASS=abcd efgh ijkl mnop   # Gmail App Password (ne prava lozinka!)
-  //   SMTP_FROM="Booking System <vaš.email@gmail.com>"
-  //
-  // Mailtrap (development sandbox):
-  //   SMTP_HOST=sandbox.smtp.mailtrap.io
-  //   SMTP_PORT=2525
-  //   SMTP_USER=<iz Mailtrap dashboard-a>
-  //   SMTP_PASS=<iz Mailtrap dashboard-a>
-  //
-  SMTP_HOST: z.string().optional(),
-  SMTP_PORT: z.coerce.number().default(587),
+    // ─── Email (SMTP) ─────────────────────────────────────────────────────────
+    //
+    // Sve SMTP varijable su opcionalne. Ako SMTP_HOST, SMTP_USER ili SMTP_PASS
+    // nedostaju, emailService.ts će logujući upozorenje i preskočiti slanje.
+    //
+    // Gmail primer:
+    //   SMTP_HOST=smtp.gmail.com
+    //   SMTP_PORT=587
+    //   SMTP_SECURE=false        # true za port 465 (SSL), false za 587 (STARTTLS)
+    //   SMTP_USER=vaš.email@gmail.com
+    //   SMTP_PASS=abcd efgh ijkl mnop   # Gmail App Password (ne prava lozinka!)
+    //   SMTP_FROM="Booking System <vaš.email@gmail.com>"
+    //
+    // Mailtrap (development sandbox):
+    //   SMTP_HOST=sandbox.smtp.mailtrap.io
+    //   SMTP_PORT=2525
+    //   SMTP_USER=<iz Mailtrap dashboard-a>
+    //   SMTP_PASS=<iz Mailtrap dashboard-a>
+    //
+    SMTP_HOST: z.string().optional(),
+    SMTP_PORT: z.coerce.number().default(587),
 
-  // SMTP_SECURE: "true" za SSL port 465, "false" za STARTTLS port 587
-  // z.string().transform() konvertuje env string u boolean
-  SMTP_SECURE: z
-    .string()
-    .default('false')
-    .transform((v) => v === 'true'),
+    // SMTP_SECURE: "true" za SSL port 465, "false" za STARTTLS port 587
+    // z.string().transform() konvertuje env string u boolean
+    SMTP_SECURE: z
+      .string()
+      .default('false')
+      .transform((v) => v === 'true'),
 
-  SMTP_USER: z.string().optional(),
-  SMTP_PASS: z.string().optional(),
+    SMTP_USER: z.string().optional(),
+    SMTP_PASS: z.string().optional(),
 
-  // Display name i email adresa pošiljaoca
-  SMTP_FROM: z.string().default('Booking System <noreply@booking.local>'),
+    // Display name i email adresa pošiljaoca
+    SMTP_FROM: z.string().default('Booking System <noreply@booking.local>'),
 
-  // Admin email prima kopiju svake rezervacije i otkazivanja
-  // Opcionalan — ako nije postavljen, samo gost dobija email
-  ADMIN_EMAIL: z
-    .string()
-    .refine((val) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), {
-      message: 'ADMIN_EMAIL mora biti validna email adresa',
-    })
-    .optional(),
-  DISABLE_RATE_LIMITER: z
-    .string()
-    .default('false')
-    .transform((v) => v === 'true'),
-});
+    // Admin email prima kopiju svake rezervacije i otkazivanja
+    // Opcionalan — ako nije postavljen, samo gost dobija email
+    ADMIN_EMAIL: z
+      .string()
+      .refine((val) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val), {
+        message: 'ADMIN_EMAIL mora biti validna email adresa',
+      })
+      .optional(),
+    DISABLE_RATE_LIMITER: z
+      .string()
+      .default('false')
+      .transform((v) => v === 'true'),
+  })
+  // [NOVO] Stroga validacija produkcijskih URL-ova (obaveznost, HTTPS protokol i zabrana localhost-a)
+  .superRefine((data, ctx) => {
+    if (data.NODE_ENV === 'production') {
+      if (!data.BACKEND_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BACKEND_URL'],
+          message: 'BACKEND_URL je obavezan kada je NODE_ENV=production.',
+        });
+      } else {
+        if (!data.BACKEND_URL.startsWith('https://')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['BACKEND_URL'],
+            message: 'BACKEND_URL u produkciji mora koristiti HTTPS protokol.',
+          });
+        }
+        if (isLocalhostUrl(data.BACKEND_URL)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['BACKEND_URL'],
+            message: 'BACKEND_URL u produkciji ne sme pokazivati na localhost ili 127.0.0.1.',
+          });
+        }
+      }
 
-// Parsiramo process.env i izvozimo bezbedan objekat
-export const env = envSchema.parse(process.env);
+      if (!data.FRONTEND_URL) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FRONTEND_URL'],
+          message: 'FRONTEND_URL je obavezan kada je NODE_ENV=production.',
+        });
+      } else {
+        if (!data.FRONTEND_URL.startsWith('https://')) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['FRONTEND_URL'],
+            message: 'FRONTEND_URL u produkciji mora koristiti HTTPS protokol.',
+          });
+        }
+        if (isLocalhostUrl(data.FRONTEND_URL)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['FRONTEND_URL'],
+            message: 'FRONTEND_URL u produkciji ne sme pokazivati na localhost ili 127.0.0.1.',
+          });
+        }
+      }
+    }
+  })
+  // [NOVO] Razvojni fallback isključivo za development/test režim, zadržava string tip u celoj aplikaciji
+  .transform((data) => ({
+    ...data,
+    BACKEND_URL: (data.BACKEND_URL ?? `http://localhost:${data.PORT}`).replace(/\/+$/, ''),
+    FRONTEND_URL: (data.FRONTEND_URL ?? 'http://localhost:5173').replace(/\/+$/, ''),
+  }));
 
-// ✅ ISPRAVLJENO: Koristi se z.output kako bi TypeScript prepoznao transformisani oblik (npr. SMTP_SECURE kao boolean)
+export const parseEnv = (rawEnv: NodeJS.ProcessEnv = process.env): EnvType => {
+  return envSchema.parse(rawEnv);
+};
+
+export const env = parseEnv();
+
 export type EnvType = z.output<typeof envSchema>;

@@ -43,7 +43,6 @@ export default defineConfig(({ mode }) => {
 
     // 📦 Produkcijski build parametri
     build: {
-      sourcemap: true, // Zadržano za lakše debagovanje grešaka u produkciji
       outDir: 'dist',
       minify: 'esbuild',
     },

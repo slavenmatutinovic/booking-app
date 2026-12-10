@@ -236,7 +236,7 @@ export const getApartmentRates = async (
       { apartmentId, count: rates.length },
       '🔍 getApartmentRates – cene uspešno učitane',
     );
-    res.json({ mappedRates });
+    res.json({ rates: mappedRates });
   } catch (error) {
     logger.error({ err: error, apartmentId }, '❌ Greška unutar getApartmentRates kontrolera');
     next(error);

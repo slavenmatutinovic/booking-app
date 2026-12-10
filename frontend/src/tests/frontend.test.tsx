@@ -20,17 +20,29 @@
 // =============================================================================
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import '@testing-library/jest-dom';
 
+import {
+  parseYMDString,
+  isValidYMD,
+  formatDisplayDate,
+  YMDString,
+  addDaysYMD,
+} from '../../../shared/dates';
+import { createBookingApi, createBookingRequest } from '../api/bookings';
+import type { FrontendBooking } from '../types/ui';
+import { toast } from 'react-hot-toast';
+import { BookingBar } from '../components/BookingBar';
+import { BookingModal } from '../components/BookingModal';
 // ---------------------------------------------------------------------------
 // Shared mocks
 // ---------------------------------------------------------------------------
 
 vi.mock('../api/bookings', () => ({
-  createBooking: vi.fn(),
+  createBookingApi: vi.fn(),
   createBookingRequest: vi.fn(),
   deleteBooking: vi.fn(),
   updateBooking: vi.fn(),
@@ -59,31 +71,27 @@ vi.mock('../utils/remoteLogger', () => ({
 // §1  UTILS — parseDateStr / formatDate
 // ---------------------------------------------------------------------------
 
-describe('parseDateStr', () => {
-  // [BUG-01] parseDateStr koristi lokalno vreme (new Date(y, m-1, d)) što je ispravno.
-  // Međutim, treba verifikovati da ne nastaju timezone problemi.
+describe('parseYMDString & formatDisplayDate', () => {
+  it('vraća brendirani YMDString za validan YYYY-MM-DD ulaz i odbija ISO datetime / nepostojeće datume', () => {
+    const d = parseYMDString('2026-06-15');
+    expect(d).toBe('2026-06-15');
+    expect(isValidYMD('2028-02-29')).toBe(true);
 
-  it('vraća tačan datum za yyyy-MM-dd string', async () => {
-    const { parseDateStr } = await import('../utils/dates');
-    const d = parseDateStr('2026-06-15');
-    expect(d.getFullYear()).toBe(2026);
-    expect(d.getMonth()).toBe(5); // 0-indexed
-    expect(d.getDate()).toBe(15);
+    // Odbija nepostojeće kalendarske datume i ISO timestamp-ove
+    expect(isValidYMD('2027-02-29')).toBe(false);
+    expect(isValidYMD('2026-06-15T00:00:00.000Z')).toBe(false);
+    expect(() => parseYMDString('2026-06-15T00:00:00.000Z')).toThrow();
   });
 
-  it('ne pomera datum zbog UTC-a', async () => {
-    const { parseDateStr } = await import('../utils/dates');
-    // Ako bi se koristio `new Date('2026-06-15')`, browser bi mogao da parsira
-    // kao UTC ponoć i prikaže 14. jun u negativnoj zoni. Ova implementacija to izbegava.
-    const d = parseDateStr('2026-01-01');
-    expect(d.getDate()).toBe(1);
-    expect(d.getMonth()).toBe(0);
-  });
-
-  it('roundtrip: formatDate(parseDateStr(s)) === s', async () => {
-    const { parseDateStr, formatDate } = await import('../utils/dates');
-    const original = '2026-07-04';
-    expect(formatDate(parseDateStr(original))).toBe(original);
+  it('formatDisplayDate formatira YMDString bez pomeranja dana zbog vremenske zone', () => {
+    const formatted = formatDisplayDate(parseYMDString('2026-06-15'), {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+    expect(formatted).toContain('15');
+    expect(formatted).toContain('06');
+    expect(formatted).toContain('2026');
   });
 });
 
@@ -104,48 +112,68 @@ describe('bookingsConflict', () => {
   const makeBooking = (start: string, end: string) => ({
     id: 'b1',
     apartmentId: 'apt1',
-    start,
-    end,
+    start: parseYMDString(start),
+    end: parseYMDString(end),
     guest: 'Gost',
     email: 'gost@test.com',
     color: '#000',
+    totalPrice: 0,
+    capacity: 2,
   });
 
   it('detektuje potpuno preklapanje', () => {
     expect(
-      bookingsConflict({ start: '2026-06-10', end: '2026-06-20' }, makeBooking('2026-06-12', '2026-06-18')),
+      bookingsConflict(
+        { start: parseYMDString('2026-06-10'), end: parseYMDString('2026-06-20') },
+        makeBooking('2026-06-12', '2026-06-18'),
+      ),
     ).toBe(true);
   });
 
   it('detektuje parcijalno preklapanje (levo)', () => {
     expect(
-      bookingsConflict({ start: '2026-06-10', end: '2026-06-15' }, makeBooking('2026-06-12', '2026-06-20')),
+      bookingsConflict(
+        { start: parseYMDString('2026-06-10'), end: parseYMDString('2026-06-15') },
+        makeBooking('2026-06-12', '2026-06-20'),
+      ),
     ).toBe(true);
   });
 
   it('detektuje parcijalno preklapanje (desno)', () => {
     expect(
-      bookingsConflict({ start: '2026-06-16', end: '2026-06-25' }, makeBooking('2026-06-12', '2026-06-18')),
+      bookingsConflict(
+        { start: parseYMDString('2026-06-16'), end: parseYMDString('2026-06-25') },
+        makeBooking('2026-06-12', '2026-06-18'),
+      ),
     ).toBe(true);
   });
 
   it('detektuje preklapanje na isti dan (touch)', () => {
     // Graničan slučaj: rezervacija A završava istog dana kad B počinje
     expect(
-      bookingsConflict({ start: '2026-06-15', end: '2026-06-15' }, makeBooking('2026-06-15', '2026-06-20')),
+      bookingsConflict(
+        { start: parseYMDString('2026-06-15'), end: parseYMDString('2026-06-15') },
+        makeBooking('2026-06-15', '2026-06-20'),
+      ),
     ).toBe(true);
   });
 
   it('NE detektuje preklapanje za susedne rezervacije', () => {
     // A: 10-14, B: 15-20 — ne smeju da se sukobe
     expect(
-      bookingsConflict({ start: '2026-06-10', end: '2026-06-14' }, makeBooking('2026-06-15', '2026-06-20')),
+      bookingsConflict(
+        { start: parseYMDString('2026-06-10'), end: parseYMDString('2026-06-14') },
+        makeBooking('2026-06-15', '2026-06-20'),
+      ),
     ).toBe(false);
   });
 
   it('NE detektuje preklapanje za potpuno odvojene rezervacije', () => {
     expect(
-      bookingsConflict({ start: '2026-06-01', end: '2026-06-05' }, makeBooking('2026-06-15', '2026-06-20')),
+      bookingsConflict(
+        { start: parseYMDString('2026-06-01'), end: parseYMDString('2026-06-05') },
+        makeBooking('2026-06-15', '2026-06-20'),
+      ),
     ).toBe(false);
   });
 });
@@ -156,39 +184,50 @@ describe('bookingsConflict', () => {
 
 describe('executeCreateBooking', () => {
   let executeCreateBooking: typeof import('../hooks/calendarActions').executeCreateBooking;
-  let createBooking: ReturnType<typeof vi.fn>;
-  let createBookingRequest: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.clearAllMocks();
     ({ executeCreateBooking } = await import('../hooks/calendarActions'));
-    ({ createBooking, createBookingRequest } = await import('../api/bookings') as any);
   });
 
   const baseArgs = {
     guestName: 'Ana Marković',
     email: 'ana@test.com',
     phone: '0641234567',
+    aptId: 'apt1',
     selData: {
       aptId: 'apt1',
-      startDate: new Date('2026-07-01'),
-      endDate: new Date('2026-07-05'),
+      startDate: parseYMDString('2026-07-01'),
+      endDate: parseYMDString('2026-07-05'),
       totalDays: 5,
       left: 0,
       width: 200,
       aptIdx: 0,
     },
+    totalPrice: 0,
+    capacity: 2,
     bookings: [],
     setBookings: vi.fn(),
     setSelection: vi.fn(),
   };
 
   it('[ADMIN] kreira booking direktno i ažurira lokalni state', async () => {
-    createBooking.mockResolvedValue({ id: 'real-id-123', guest: 'Ana Marković' });
+    // [IZMENA] Zamenjeno staro `createBooking` aktuelnim nazivom `createBookingApi`
+    vi.mocked(createBookingApi).mockResolvedValue({
+      id: 'real-id-123',
+      apartmentId: 'apt1',
+      guest: 'Ana Marković',
+      email: 'ana@test.com',
+      startDate: parseYMDString('2026-07-01'),
+      endDate: parseYMDString('2026-07-05'),
+      status: 'CONFIRMED',
+      totalPrice: 400,
+      capacity: 2,
+    });
 
     await executeCreateBooking({ ...baseArgs, isAdmin: true });
 
-    expect(createBooking).toHaveBeenCalledWith(
+    expect(createBookingApi).toHaveBeenCalledWith(
       expect.objectContaining({
         apartmentId: 'apt1',
         guest: 'Ana Marković',
@@ -201,22 +240,25 @@ describe('executeCreateBooking', () => {
   });
 
   it('[GOST] šalje zahtev (createBookingRequest) i uklanja optimistic bar', async () => {
-    createBookingRequest.mockResolvedValue({ message: 'Zahtev primljen' });
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    vi.mocked(createBookingRequest).mockResolvedValue({ message: 'Zahtev primljen' });
+    // [IZMENA] Zamenjeno `window.alert` špijunom nad `toast.success`
+    const toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-id');
 
     await executeCreateBooking({ ...baseArgs, isAdmin: false });
 
     expect(createBookingRequest).toHaveBeenCalled();
-    expect(createBooking).not.toHaveBeenCalled();
-    alertSpy.mockRestore();
+    expect(createBookingApi).not.toHaveBeenCalled();
+    expect(toastSuccessSpy).toHaveBeenCalled();
+    toastSuccessSpy.mockRestore();
   });
 
   it('rollback: briše optimistic booking ako API vrati grešku', async () => {
-    createBooking.mockRejectedValue(new Error('Termin zauzet'));
+    // [IZMENA] Zamenjeno `createBooking` sa `createBookingApi`
+    vi.mocked(createBookingApi).mockRejectedValue(new Error('Termin zauzet'));
 
-    await expect(
-      executeCreateBooking({ ...baseArgs, isAdmin: true }),
-    ).rejects.toThrow('Termin zauzet');
+    await expect(executeCreateBooking({ ...baseArgs, isAdmin: true })).rejects.toThrow(
+      'Termin zauzet',
+    );
 
     // setBookings mora biti pozvan da filtrira temp ID
     const setBookingsCalls = (baseArgs.setBookings as ReturnType<typeof vi.fn>).mock.calls;
@@ -226,20 +268,24 @@ describe('executeCreateBooking', () => {
   it('blokira kreiranje ako guestName je prazan string', async () => {
     await executeCreateBooking({ ...baseArgs, guestName: '   ', isAdmin: true });
 
-    expect(createBooking).not.toHaveBeenCalled();
+    // [IZMENA] Zamenjeno `createBooking` sa `createBookingApi`
+    expect(createBookingApi).not.toHaveBeenCalled();
   });
 
   it('[BUG-04] detektuje lokalni konflikt i blokira slanje', async () => {
-    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    // [IZMENA] Zamenjeno `window.alert` špijunom nad `toast.error`
+    const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id');
 
     const existingBooking = {
       id: 'b1',
       apartmentId: 'apt1',
-      start: '2026-07-02',
-      end: '2026-07-06',
+      start: parseYMDString('2026-07-02'),
+      end: parseYMDString('2026-07-06'),
       guest: 'Gost',
       email: 'gost@test.com',
       color: '#000',
+      totalPrice: 100,
+      capacity: 2,
     };
 
     await executeCreateBooking({
@@ -248,9 +294,10 @@ describe('executeCreateBooking', () => {
       isAdmin: true,
     });
 
-    expect(createBooking).not.toHaveBeenCalled();
-    expect(alertSpy).toHaveBeenCalledWith('Izabrani termin je zauzet!');
-    alertSpy.mockRestore();
+    // [IZMENA] Zamenjeno `createBooking` sa `createBookingApi` i provera `toast.error`
+    expect(createBookingApi).not.toHaveBeenCalled();
+    expect(toastErrorSpy).toHaveBeenCalledWith('Izabrani termin je zauzet!');
+    toastErrorSpy.mockRestore();
   });
 });
 
@@ -275,8 +322,8 @@ describe('executeDeleteBooking', () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     ({ executeDeleteBooking } = await import('../hooks/calendarActions'));
-    const apiMock = await import('../api/bookings') as any;
-    apiDeleteBooking = apiMock.deleteBooking;
+
+    apiDeleteBooking = vi.mocked(await import('../api/bookings')).deleteBooking;
   });
 
   it('uklanja booking iz lokalne liste', async () => {
@@ -300,9 +347,7 @@ describe('executeDeleteBooking', () => {
       if (typeof fn === 'function') return fn([existingBooking]);
     });
 
-    await expect(
-      executeDeleteBooking('bkg-99', setBookings),
-    ).rejects.toThrow('Server error');
+    await expect(executeDeleteBooking('bkg-99', setBookings)).rejects.toThrow('Server error');
   });
 });
 
@@ -311,33 +356,30 @@ describe('executeDeleteBooking', () => {
 // ---------------------------------------------------------------------------
 
 describe('BookingModal', () => {
-  const { BookingModal } = require('../components/BookingModal');
-
   const baseProps = {
     showModal: true,
     selData: {
       aptId: 'apt1',
-      startDate: new Date('2026-07-10'),
-      endDate: new Date('2026-07-15'),
-      totalDays: 6,
-      left: 100,
-      width: 240,
+      // [IZMENA] Zamenjeni `new Date(...)` objekti brendiranim YMDString vrednostima
+      startDate: parseYMDString('2026-07-01'),
+      endDate: parseYMDString('2026-07-05'),
+      totalDays: 4,
+      left: 0,
+      width: 160,
       aptIdx: 0,
     },
     setSelection: vi.fn(),
-    createBooking: vi.fn().mockResolvedValue(undefined),
+    createBooking: vi.fn(),
     apartmentsCount: 3,
     aptIdx: 0,
-    daysCount: 30,
     dayW: 40,
-    rowH: 52,
-    modalW: 296,
-    isCreating: false,
-    isDeleting: false,
+    modalW: 460,
     isAdmin: true,
     currentUser: { id: 'u1', email: 'admin@test.com', role: 'ADMIN' as const },
     bookingError: null,
-    scrollLeft: 0,
+    isCreating: false,
+    // [IZMENA] Dodato obavezno polje `activeRates` iz BookingModalProps
+    activeRates: [],
   };
 
   beforeEach(() => {
@@ -347,8 +389,15 @@ describe('BookingModal', () => {
     row.className = 'row';
     document.body.appendChild(row);
     vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
-      top: 100, left: 0, width: 800, height: 52,
-      right: 800, bottom: 152, x: 0, y: 100, toJSON: () => ({}),
+      top: 100,
+      left: 0,
+      width: 800,
+      height: 52,
+      right: 800,
+      bottom: 152,
+      x: 0,
+      y: 100,
+      toJSON: () => ({}),
     } as DOMRect);
   });
 
@@ -362,13 +411,7 @@ describe('BookingModal', () => {
   });
 
   it('[GOST] prikazuje naslov "Zahtev za rezervaciju"', () => {
-    render(
-      <BookingModal
-        {...baseProps}
-        isAdmin={false}
-        currentUser={null}
-      />,
-    );
+    render(<BookingModal {...baseProps} isAdmin={false} currentUser={null} />);
     expect(screen.getByText('Zahtev za rezervaciju')).toBeInTheDocument();
   });
 
@@ -452,16 +495,16 @@ describe('BookingModal', () => {
 // ---------------------------------------------------------------------------
 
 describe('BookingBar', () => {
-  const { BookingBar } = require('../components/BookingBar');
-
   const baseBooking = {
     id: 'bkg-01',
     apartmentId: 'apt1',
-    start: '2026-07-10',
-    end: '2026-07-15',
+    start: parseYMDString('2026-07-10'),
+    end: parseYMDString('2026-07-15'),
     guest: 'Marko Petrović',
     email: 'm@test.com',
     color: '#4f46e5',
+    totalPrice: 500,
+    capacity: 2,
   };
 
   const baseProps = {
@@ -564,7 +607,7 @@ describe('App — routing', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    const auth = await import('../api/auth') as any;
+    const auth = vi.mocked(await import('../api/auth'));
     getMe = auth.getMe;
   });
 
@@ -584,7 +627,11 @@ describe('App — routing', () => {
     getMe.mockResolvedValue({ user: { id: 'u1', email: 'viewer@test.com', role: 'VIEWER' } });
 
     const { default: App } = await import('../App');
-    render(<MemoryRouter initialEntries={['/admin/requests']}><App /></MemoryRouter>);
+    render(
+      <MemoryRouter initialEntries={['/admin/requests']}>
+        <App />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(window.location.pathname).not.toBe('/admin/requests');
@@ -594,7 +641,11 @@ describe('App — routing', () => {
   it('/* preusmjerava na /calendar', async () => {
     getMe.mockResolvedValue(null);
     const { default: App } = await import('../App');
-    render(<MemoryRouter initialEntries={['/nepostojeca-ruta']}><App /></MemoryRouter>);
+    render(
+      <MemoryRouter initialEntries={['/nepostojeca-ruta']}>
+        <App />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => {
       expect(window.location.pathname).toBe('/calendar');
@@ -633,8 +684,11 @@ describe('Login komponenta', () => {
     // Login.tsx koristi `React.SubmitEvent<HTMLFormElement>` što ne postoji u React tipovima.
     // Ispravno: `React.FormEvent<HTMLFormElement>`.
     // Ovaj test verifikuje da submit ne baca TypeError.
-    const { loginUser } = await import('../api/auth') as any;
-    loginUser.mockResolvedValue({ user: { id: 'u1', email: 'a@b.com', role: 'ADMIN' } });
+    const { loginUser } = vi.mocked(await import('../api/auth'));
+    loginUser.mockResolvedValue({
+      message: 'Uspešna prijava',
+      user: { id: 'u1', email: 'a@b.com', role: 'ADMIN' },
+    });
 
     const { default: Login } = await import('../components/Login');
     const onSuccess = vi.fn();
@@ -676,7 +730,7 @@ describe('AdminDashboard', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
-    const bkgMock = await import('../api/bookings') as any;
+    const bkgMock = vi.mocked(await import('../api/bookings'));
     getPendingRequests = bkgMock.getPendingRequests;
     approveBookingRequest = bkgMock.approveBookingRequest;
     rejectBookingRequest = bkgMock.rejectBookingRequest;
@@ -751,9 +805,20 @@ describe('useDragDrop', () => {
     const { renderHook, act } = await import('@testing-library/react');
 
     const onUpdate = vi.fn();
-    const days = [new Date('2026-07-01'), new Date('2026-07-02'), new Date('2026-07-03')];
+    const days = [
+      parseYMDString('2026-07-01'),
+      parseYMDString('2026-07-02'),
+      parseYMDString('2026-07-03'),
+    ];
     const { result } = renderHook(() =>
-      useDragDrop({ canEdit: false, dayW: 40, days, onBookingUpdate: onUpdate }),
+      useDragDrop({
+        canEdit: false,
+        dayW: 40,
+        days,
+        onBookingUpdate: onUpdate,
+        bookings: [],
+        apartments: [{ id: 'apt1', name: 'A1' }],
+      }),
     );
 
     await act(async () => {
@@ -761,63 +826,129 @@ describe('useDragDrop', () => {
         bookingId: 'b1',
         apartmentId: 'apt1',
         startX: 100,
-        originalStart: new Date('2026-07-01'),
-        originalEnd: new Date('2026-07-03'),
+        originalStart: parseYMDString('2026-07-01'),
+        originalEnd: parseYMDString('2026-07-03'),
+        currentStart: parseYMDString('2026-07-01'),
+        currentEnd: parseYMDString('2026-07-03'),
+        capacity: 2,
       });
     });
 
     expect(result.current.dragging).toBeNull();
   });
 
-  it('[BUG-10] dragValid je uvek true (nedostaje konflikt provjera tokom draga)', async () => {
-    // Poznata greška: useDragDrop.ts inicijalizuje `const [dragValid] = useState<boolean>(true)`
-    // bez settera, što znači da nikad nije false čak ni pri konfliktnom pomeranju.
+  it('[BUG-10] dragValid postaje false pri konfliktu tokom draga, a ostaje true na slobodnom terminu', async () => {
     const { useDragDrop } = await import('../hooks/useDragDrop');
-    const { renderHook } = await import('@testing-library/react');
+    const { renderHook, act } = await import('@testing-library/react');
 
-    const days = [new Date('2026-07-01'), new Date('2026-07-02')];
+    const days: YMDString[] = [
+      parseYMDString('2026-07-01'),
+      parseYMDString('2026-07-02'),
+      parseYMDString('2026-07-03'),
+      parseYMDString('2026-07-04'),
+      parseYMDString('2026-07-05'),
+    ];
+    const existingBookings: FrontendBooking[] = [
+      {
+        id: 'b-1',
+        apartmentId: 'apt-1',
+        start: parseYMDString('2026-07-01'),
+        end: parseYMDString('2026-07-03'),
+        guest: 'Gost 1',
+        email: 'gost1@test.com',
+        color: '#3b82f6',
+        totalPrice: 200,
+        capacity: 2,
+      },
+      {
+        id: 'b-2',
+        apartmentId: 'apt-1',
+        start: parseYMDString('2026-07-03'),
+        end: parseYMDString('2026-07-05'),
+        guest: 'Gost 2',
+        email: 'gost2@test.com',
+        color: '#10b981',
+        totalPrice: 200,
+        capacity: 2,
+      },
+    ];
+
     const { result } = renderHook(() =>
-      useDragDrop({ canEdit: true, dayW: 40, days, onBookingUpdate: vi.fn() }),
+      useDragDrop({
+        canEdit: true,
+        dayW: 40,
+        days,
+        bookings: existingBookings,
+        apartments: [{ id: 'apt-1', name: 'Apartman 1' }],
+        onBookingUpdate: vi.fn(),
+      }),
     );
 
-    // dragValid je uvijek true — nije implementirana vizuelna provjera konflikta
     expect(result.current.dragValid).toBe(true);
+
+    act(() => {
+      result.current.startDrag({
+        bookingId: 'b-1',
+        apartmentId: 'apt-1',
+        startX: 100,
+        originalStart: parseYMDString('2026-07-01'),
+        originalEnd: parseYMDString('2026-07-03'),
+        capacity: 2,
+        currentStart: parseYMDString('2026-07-01'),
+        currentEnd: parseYMDString('2026-07-03'),
+      });
+    });
+
+    // Pomeramo miš 40px desno (+1 dan) -> [2026-07-02, 2026-07-04) preklapa se sa b-2
+    act(() => {
+      window.dispatchEvent(new MouseEvent('mousemove', { clientX: 140 }));
+    });
+
+    expect(result.current.dragValid).toBe(false);
   });
 
-  it('handleGlobalMouseUp poziva onBookingUpdate pri pomeranju za 1+ dan', async () => {
+  // [IZMENA] Zaseban test za mouseup događaj na window (umesto nepostojećeg result.current.handleGlobalMouseUp(280))
+  it('handleGlobalMouseUp poziva onBookingUpdate pri pomeranju za 2 dana', async () => {
     const { useDragDrop } = await import('../hooks/useDragDrop');
     const { renderHook, act } = await import('@testing-library/react');
 
     const onUpdate = vi.fn().mockResolvedValue(undefined);
-    const days = Array.from({ length: 30 }, (_, i) => {
-      const d = new Date('2026-07-01');
-      d.setDate(d.getDate() + i);
-      return d;
-    });
+    const baseDay = parseYMDString('2026-07-01');
+    const days: YMDString[] = Array.from({ length: 30 }, (_, i) => addDaysYMD(baseDay, i));
 
     const { result } = renderHook(() =>
-      useDragDrop({ canEdit: true, dayW: 40, days, onBookingUpdate: onUpdate }),
+      useDragDrop({
+        canEdit: true,
+        dayW: 40,
+        days,
+        bookings: [],
+        apartments: [{ id: 'apt1', name: 'Apartman 1' }],
+        onBookingUpdate: onUpdate,
+      }),
     );
 
     // Startujemo drag
-    await act(async () => {
+    act(() => {
       result.current.startDrag({
         bookingId: 'b1',
         apartmentId: 'apt1',
         startX: 200,
-        originalStart: new Date('2026-07-05'),
-        originalEnd: new Date('2026-07-10'),
+        originalStart: parseYMDString('2026-07-05'),
+        originalEnd: parseYMDString('2026-07-10'),
+        capacity: 2,
+        currentStart: parseYMDString('2026-07-05'),
+        currentEnd: parseYMDString('2026-07-10'),
       });
     });
 
     // Puštamo miš 80px desno (= 2 dana pri dayW=40)
     await act(async () => {
-      await result.current.handleGlobalMouseUp(280);
+      window.dispatchEvent(new MouseEvent('mouseup', { clientX: 280 }));
     });
 
     expect(onUpdate).toHaveBeenCalledWith('b1', {
-      startDate: expect.stringContaining('2026-07-07'),
-      endDate: expect.stringContaining('2026-07-12'),
+      startDate: '2026-07-07',
+      endDate: '2026-07-12',
     });
   });
 });
@@ -834,7 +965,7 @@ describe('useSelectionData', () => {
     const { result } = renderHook(() =>
       useSelectionData({
         selection: null,
-        days: [new Date('2026-07-01')],
+        days: [parseYMDString('2026-07-01')],
         dayW: 40,
         apartments: [{ id: 'apt1', name: 'A1' }],
       }),
@@ -843,15 +974,13 @@ describe('useSelectionData', () => {
     expect(result.current).toBeNull();
   });
 
-  it('ispravno računa totalDays za 5-dnevnu selekciju', async () => {
+  it('ispravno računa totalDays za poluotvoreni interval [index 2, index 6)', async () => {
     const { useSelectionData } = await import('../hooks/useSelectionData');
     const { renderHook } = await import('@testing-library/react');
 
-    const days = Array.from({ length: 10 }, (_, i) => {
-      const d = new Date('2026-07-01');
-      d.setDate(d.getDate() + i);
-      return d;
-    });
+    // [IZMENA] days je YMDString[] generisan putem addDaysYMD umesto new Date('2026-07-01')
+    const baseDay = parseYMDString('2026-07-01');
+    const days = Array.from({ length: 10 }, (_, i) => addDaysYMD(baseDay, i));
 
     const { result } = renderHook(() =>
       useSelectionData({
@@ -862,7 +991,10 @@ describe('useSelectionData', () => {
       }),
     );
 
-    expect(result.current?.totalDays).toBe(5);
+    // [IZMENA] Poluotvoreni interval [2026-07-03, 2026-07-07) = 6 - 2 = 4 noćenja (bez +1 greške)
+    expect(result.current?.totalDays).toBe(4);
+    expect(result.current?.startDate).toBe('2026-07-03');
+    expect(result.current?.endDate).toBe('2026-07-07');
     expect(result.current?.aptId).toBe('apt1');
   });
 
@@ -870,11 +1002,9 @@ describe('useSelectionData', () => {
     const { useSelectionData } = await import('../hooks/useSelectionData');
     const { renderHook } = await import('@testing-library/react');
 
-    const days = Array.from({ length: 10 }, (_, i) => {
-      const d = new Date('2026-07-01');
-      d.setDate(d.getDate() + i);
-      return d;
-    });
+    // [IZMENA] days je YMDString[] generisan putem addDaysYMD umesto new Date('2026-07-01')
+    const baseDay = parseYMDString('2026-07-01');
+    const days = Array.from({ length: 10 }, (_, i) => addDaysYMD(baseDay, i));
 
     const { result } = renderHook(() =>
       useSelectionData({
@@ -885,8 +1015,9 @@ describe('useSelectionData', () => {
       }),
     );
 
-    // Inverted selection treba da vrati isti totalDays kao forward selection
-    expect(result.current?.totalDays).toBe(5);
-    expect(result.current?.startDate.getDate()).toBe(3); // jul 3 (index 2)
+    // [IZMENA] Inverted selection vraća isti poluotvoreni interval [2026-07-03, 2026-07-07) = 4 noćenja
+    expect(result.current?.totalDays).toBe(4);
+    expect(result.current?.startDate).toBe('2026-07-03');
+    expect(result.current?.endDate).toBe('2026-07-07');
   });
 });

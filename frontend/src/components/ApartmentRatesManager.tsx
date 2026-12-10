@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { format } from 'date-fns';
 import { toast } from 'react-hot-toast';
 import { ApartmentRateData } from '../../../shared/index';
 import { deleteApartmentRate, updateApartmentRate, createApartmentRate } from '../api/rates';
 import { remoteLogger } from '../utils/remoteLogger';
+import { formatDisplayDate, parseYMDString, YMDString } from '../../../shared/dates';
 
 // Postojeći interface zadržan bez dodavanja novih
 interface ApartmentRatesManagerProps {
@@ -28,7 +28,7 @@ export default function ApartmentRatesManager({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>): Promise<void> => {
     e.preventDefault();
     if (!startDate || !endDate || !price) {
-      toast.error('Sva polja su obavezna.');
+      toast.error('Molimo popunite sve podatke o sezonskoj ceni.');
       return;
     }
     const parsedPrice = parseFloat(price);
@@ -36,8 +36,23 @@ export default function ApartmentRatesManager({
       toast.error('Cena mora biti validan pozitivan broj.');
       return;
     }
+    let validStartYMD: YMDString;
+    let validEndYMD: YMDString;
     try {
-      setIsSubmitting(true);
+      validStartYMD = parseYMDString(startDate);
+      validEndYMD = parseYMDString(endDate);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Neispravan format datuma.');
+      return;
+    }
+
+    if (validEndYMD <= validStartYMD) {
+      toast.error('Krajnji datum mora biti nakon početnog datuma.');
+      return;
+    }
+    setIsSubmitting(true);
+
+    try {
       remoteLogger({
         level: 'info',
         message: 'Pokretanje asinhronog unosa nove sezone',
@@ -45,8 +60,8 @@ export default function ApartmentRatesManager({
       });
       await createApartmentRate({
         apartmentId,
-        startDate,
-        endDate,
+        startDate: validStartYMD,
+        endDate: validEndYMD,
         price: parsedPrice,
         capacity,
       });
@@ -116,7 +131,7 @@ export default function ApartmentRatesManager({
               // Sortiranje opsega hronološki po startDate kako bi detekcija rupa (gapova) bila tačna
               const ceneZaKapacitet = existingRates
                 .filter((r) => (r.capacity ?? 2) === trenutniKapacitet)
-                .sort((a, b) => a.startDate.slice(0, 10).localeCompare(b.startDate.slice(0, 10)));
+                .sort((a, b) => a.startDate.localeCompare(b.startDate));
 
               const oznakaGostiju =
                 trenutniKapacitet === 1 ? 'osobu' : trenutniKapacitet < 5 ? 'osobe' : 'osoba';
@@ -170,8 +185,8 @@ export default function ApartmentRatesManager({
                     {ceneZaKapacitet.map((rate: ApartmentRateData, idx: number) => {
                       // DODATO (FLOW-09): Detekcija nepokrivenog perioda (rupe) između prethodne i trenutne sezone
                       const prevRate = idx > 0 ? ceneZaKapacitet[idx - 1] : undefined;
-                      const prevEndYMD = prevRate ? prevRate.endDate.slice(0, 10) : null;
-                      const currStartYMD = rate.startDate.slice(0, 10);
+                      const prevEndYMD = prevRate ? prevRate.endDate : null;
+                      const currStartYMD = rate.startDate;
                       const hasGap = Boolean(prevEndYMD && prevEndYMD < currStartYMD);
 
                       return (
@@ -188,9 +203,22 @@ export default function ApartmentRatesManager({
                               }}
                             >
                               ⚠️ <strong>Nepokriven period:</strong> Između{' '}
-                              <strong>{format(new Date(prevEndYMD), 'dd.MM.yyyy')}</strong> i{' '}
-                              <strong>{format(new Date(currStartYMD), 'dd.MM.yyyy')}</strong> nije
-                              definisana cena.
+                              <strong>
+                                {formatDisplayDate(prevEndYMD, {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                })}
+                              </strong>{' '}
+                              i{' '}
+                              <strong>
+                                {formatDisplayDate(currStartYMD, {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                })}
+                              </strong>{' '}
+                              nije definisana cena.
                             </div>
                           )}
 
@@ -207,8 +235,22 @@ export default function ApartmentRatesManager({
                             }}
                           >
                             <div>
-                              📅 <strong>{format(new Date(rate.startDate), 'dd.MM.yyyy')}</strong>{' '}
-                              do <strong>{format(new Date(rate.endDate), 'dd.MM.yyyy')}</strong>{' '}
+                              📅{' '}
+                              <strong>
+                                {formatDisplayDate(rate.startDate, {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                })}
+                              </strong>{' '}
+                              do{' '}
+                              <strong>
+                                {formatDisplayDate(rate.endDate, {
+                                  day: '2-digit',
+                                  month: '2-digit',
+                                  year: 'numeric',
+                                })}
+                              </strong>{' '}
                               {/* DODATO (FLOW-09): Jasna oznaka da je krajnji datum dan odjave (isključivo) */}
                               <span style={{ color: '#6b7280', fontSize: '12px' }}>
                                 (dan izlaska, isključivo)

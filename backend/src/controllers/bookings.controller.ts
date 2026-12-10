@@ -33,7 +33,7 @@ import {
 } from '../../../backend/src/config/persistance/dateAdapter';
 import { toBookingDto } from '../mappers/booking.mapper';
 import { UpdateBookingInput } from '@shared/validators';
-import { nightsBetween, YMDString } from '../../../shared/dates';
+import { nightsBetween } from '../../../shared/dates';
 
 type LockedBookingRow = {
   id: string;

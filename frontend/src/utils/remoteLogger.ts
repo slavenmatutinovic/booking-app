@@ -50,6 +50,8 @@
 //
 // =============================================================================
 
+import { API_BASE_URL } from '../api/index';
+
 // =============================================================================
 // 📋 TIPOVI
 // =============================================================================
@@ -82,8 +84,11 @@ interface RemoteLogPayload {
  * Nikad ne baca grešku — ako backend nije dostupan, greška se loguje
  * samo u browser konzolu. Ne smemo srušiti aplikaciju zbog propuštenog loga.
  */
-export const remoteLogger = async ({ level, message, errorDetails }: RemoteLogPayload): Promise<void> => {
-
+export const remoteLogger = async ({
+  level,
+  message,
+  errorDetails,
+}: RemoteLogPayload): Promise<void> => {
   // ── Lokalna konzola (samo u development modu) ─────────────────────────────
   //
   // import.meta.env.DEV je Vite konstanta — u production build-u se uklanja.
@@ -96,7 +101,7 @@ export const remoteLogger = async ({ level, message, errorDetails }: RemoteLogPa
   //
   // LOG_URL čita VITE_API_URL iz .env — isti base URL kao ostatak API klijenta.
   // Fallback na '/api' za slučaj da .env fajl nedostaje (relativna putanja).
-  const LOG_URL = ((import.meta.env.VITE_API_URL as string) ?? '/api') + '/logs';
+  const LOG_URL = `${API_BASE_URL}/logs`;
 
   try {
     await fetch(LOG_URL, {
@@ -114,7 +119,7 @@ export const remoteLogger = async ({ level, message, errorDetails }: RemoteLogPa
         // URL stranice gdje se greška desila — korisno za debugging
         // ⚠️  PAZNJA: Ako URL sadrži osjetljive query parametre, ukloniti ih:
         // url: window.location.origin + window.location.pathname  (bez query)
-        url: window.location.href,
+        url: window.location.origin + window.location.pathname,
       }),
     });
   } catch (networkError: unknown) {

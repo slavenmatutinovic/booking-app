@@ -64,7 +64,6 @@ app.use('/api/apartments', apartmentsRouter);
 
 // ── Test data ─────────────────────────────────────────────────────────────────
 let testApartmentId: string;
-let testRateId: string;
 
 // Datumi u budućnosti (dovoljno daleko da ne zastariju)
 const FUTURE_START = '2027-08-10T00:00:00.000Z';
@@ -87,7 +86,7 @@ beforeAll(async () => {
   testApartmentId = apt.id;
 
   // Kreiramo sezonske cene za oba test termina
-  const rate = await prisma.apartmentRate.create({
+  await prisma.apartmentRate.create({
     data: {
       apartmentId: testApartmentId,
       startDate: new Date('2027-01-01T00:00:00.000Z'),
@@ -96,7 +95,6 @@ beforeAll(async () => {
       capacity: 2,
     },
   });
-  testRateId = rate.id;
 });
 
 afterAll(async () => {
@@ -432,7 +430,7 @@ describe('🔒 GDPR — Javni pristup bez auth', () => {
     publicApp.use(express.json());
 
     // Preuzimamo optionalAuth bez mock-a (imitiramo javni poziv)
-    const { optionalAuth } = await import('../middleware/authMiddleware');
+
     // Postavljamo prazan req.user simulacijom
     publicApp.use((req: any, _res: any, next: any) => {
       req.user = undefined; // Gost bez naloga

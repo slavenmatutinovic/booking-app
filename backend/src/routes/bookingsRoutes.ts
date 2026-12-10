@@ -54,8 +54,8 @@
 //
 // =============================================================================
 
-import { Router, Request, Response, NextFunction } from 'express';
-import rateLimit from 'express-rate-limit';
+import { Router } from 'express';
+
 import { updateBooking, deleteBooking } from '../controllers/bookings.controller';
 import { getBookings } from '../controllers/getBookings.controller';
 import { createBooking } from '../controllers/createBooking.controller';
@@ -75,11 +75,7 @@ import {
 
 import { optionalAuth, requireAuth, requireAdmin } from '../middleware/authMiddleware';
 import { validateBody } from '../middleware/validateMiddleware';
-import {
-  createBookingSchema,
-  createGuestRequestSchema,
-  updateBookingSchema,
-} from '../../../shared/validators';
+import { createGuestRequestSchema, updateBookingSchema } from '../../../shared/validators';
 import { validateConditionalCreate } from '../validators/booking.validator';
 
 const router = Router();

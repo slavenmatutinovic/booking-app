@@ -5,11 +5,12 @@ import { PALETTE } from '../../../shared/index';
 
 import type { FrontendBooking, SelData, BookingStylesMap, Stats } from '../types/ui';
 import { getApartments } from '../api/apartments';
-import { getBookings, createBookingApi } from '../api/bookings';
+import { getBookings, createBookingApi, createBookingRequest } from '../api/bookings';
 import { executeDeleteBooking, executeLogout, executeMoveBooking } from './calendarActions';
 import { remoteLogger } from '../utils/remoteLogger';
 
 import { addDaysYMD, nightsBetween, parseYMDString, YMDString } from '../../../shared/dates';
+import { toast } from 'react-hot-toast/headless';
 
 function calcBookingStyle(
   b: FrontendBooking,
@@ -195,8 +196,25 @@ export function useCalendarData({
       totalPrice: number,
     ): Promise<void> => {
       if (!selData) throw new Error('Nije odabran period na kalendaru.');
+      setBookingError(null);
       try {
         setIsCreating(true);
+
+        // [NOVO] Ako korisnik nije admin, šalje se javni zahtev za rezervaciju umesto direktne rezervacije
+        if (!canEdit) {
+          await createBookingRequest({
+            apartmentId: selData.aptId,
+            guest: formData.guestName,
+            email: formData.email,
+            phone: formData.phone || null,
+            capacity: formData.capacity,
+            startDate: selData.startDate,
+            endDate: selData.endDate,
+            totalPrice,
+          });
+          toast.success('📬 Zahtev je poslat! Proverite vaš email da biste ga potvrdili.');
+          return;
+        }
 
         const newBookingFromServer = await createBookingApi({
           apartmentId: selData.aptId,
@@ -209,7 +227,6 @@ export function useCalendarData({
           totalPrice,
         });
 
-        // IZMENJENO: Strogo tipizirano mapiranje bez "as unknown as FrontendBooking"
         const synchronizedBooking: FrontendBooking = {
           id: newBookingFromServer.id,
           apartmentId: newBookingFromServer.apartmentId,
@@ -224,11 +241,15 @@ export function useCalendarData({
           isOptimistic: false,
         };
         setBookings((prev) => [...prev, synchronizedBooking]);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Greška pri slanju zahteva';
+        setBookingError(msg);
+        throw err;
       } finally {
         setIsCreating(false);
       }
     },
-    [],
+    [canEdit],
   );
 
   const updateBooking = useCallback(

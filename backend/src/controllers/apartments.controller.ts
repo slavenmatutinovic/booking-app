@@ -41,9 +41,6 @@ import { createApartmentSchema, updateApartmentSchema } from '../validators/apar
 import { appCache, CACHE_KEYS } from '../utils/cache';
 import { prismaDateToDateOnly } from '../../../backend/src/config/persistance/dateAdapter';
 
-// Tip za raw SQL upit — Prisma ne može zaključati specifičan red kroz ORM sintaksu
-type ApartmentRow = { id: string };
-
 // =============================================================================
 // 🌍 GET /api/apartments
 // =============================================================================
@@ -196,7 +193,6 @@ export const getApartmentById = async (
 
     // Kastujemo bazu u legalni nepoznati Record objekat da bismo radili po strogim TypeScript pravilima
     const rawApartment = dbResult as unknown as Record<string, unknown>;
-    const bookings = Array.isArray(rawApartment.bookings) ? rawApartment.bookings : [];
 
     // 🔒 KORAK 5: Dinamička runtime transformacija i GDPR maskiranje (Potpuno izolovano)
     const sanitizedBookings = dbResult.bookings.map((b) => {

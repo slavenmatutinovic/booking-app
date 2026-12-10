@@ -47,7 +47,7 @@ import bookingsRouter from '../routes/bookingsRoutes';
 import apartmentsRouter from '../routes/apartmentsRoutes';
 import { prisma } from '../config/prisma';
 import { appCache, CACHE_KEYS } from '../utils/cache';
-import { TEST_ADMIN_TOKEN, createTestApartment, cleanupTestData } from './test-utils';
+import { TEST_ADMIN_TOKEN } from './test-utils';
 
 const app = express();
 app.use(express.json());
@@ -215,7 +215,7 @@ describe('Keš: Booking invalidacija posle mutacija', () => {
 
   it('C04 — CREATE booking briše booking keš', async () => {
     // Ručno postavljamo keš
-    appCache.set('bookings:2027-11:all:auth', { bookings: [], nextCursor: undefined });
+    appCache.set('bookings:2027-11:all:auth', { bookings: [], nextCursor: null });
     expect(appCache.get('bookings:2027-11:all:auth')).toBeDefined();
 
     const res = await request(app).post('/api/bookings').send({
@@ -244,6 +244,46 @@ describe('Keš: Booking invalidacija posle mutacija', () => {
     const remainingKeys = appCache.keys().filter((k) => k.startsWith('bookings:'));
     expect(remainingKeys.length).toBe(0);
   });
+});
+
+it('C05a — GET /api/bookings vraća { bookings: [...], nextCursor: null } iz baze i upisuje isti envelope u keš', async () => {
+  const createRes = await request(app).post('/api/bookings').send({
+    apartmentId: testApartmentId,
+    guest: 'Envelope Test Gost',
+    email: 'envelope@example.com',
+    phone: '',
+    startDate: '2027-11-26',
+    endDate: '2027-11-29',
+    capacity: 2,
+  });
+  expect(createRes.status).toBe(201);
+  const createdId = createRes.body.booking.id;
+
+  // 1. Cache MISS — prvi GET čita iz baze
+  const firstGet = await request(app).get('/api/bookings?from=2027-11-01&to=2027-12-01');
+  expect(firstGet.status).toBe(200);
+  expect(Array.isArray(firstGet.body.bookings)).toBe(true);
+  expect(firstGet.body.nextCursor).toBeNull();
+  expect(firstGet.body.bookings.some((b: { id: string }) => b.id === createdId)).toBe(true);
+
+  // 2. Provera da je u RAM kešu sačuvan identičan envelope oblik (a ne goli niz)
+  const cacheKeys = appCache.keys().filter((k) => k.startsWith('bookings:'));
+  expect(cacheKeys.length).toBe(1);
+  const cachedEnvelope = appCache.get<{ bookings: unknown[]; nextCursor: string | null }>(
+    cacheKeys[0]!,
+  );
+  expect(cachedEnvelope).toBeDefined();
+  expect(Array.isArray(cachedEnvelope?.bookings)).toBe(true);
+  expect(cachedEnvelope?.nextCursor).toBeNull();
+
+  // 3. Cache HIT — drugi GET čita iz keša i vraća identičan envelope
+  const secondGet = await request(app).get('/api/bookings?from=2027-11-01&to=2027-12-01');
+  expect(secondGet.status).toBe(200);
+  expect(secondGet.body).toEqual(firstGet.body);
+  expect(secondGet.body.nextCursor).toBeNull();
+
+  // Cleanup
+  await request(app).delete(`/api/bookings/${createdId}`);
 });
 
 // =============================================================================

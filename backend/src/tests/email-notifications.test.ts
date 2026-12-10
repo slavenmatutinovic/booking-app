@@ -104,7 +104,7 @@ describe('📧 Email notifikacije', () => {
 
   it('E02 — sendNewRequestToAdmin pozvan pri email verifikaciji', async () => {
     // Kreirati i verifikovati zahtev
-    const req = await prisma.reservationRequest.create({
+    await prisma.reservationRequest.create({
       data: {
         apartmentId: aptId,
         guest: 'Admin Notif Test',

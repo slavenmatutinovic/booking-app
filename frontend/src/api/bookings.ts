@@ -6,10 +6,11 @@ import {
   UpdateBookingPayload,
   BookingsResponse,
 } from '../../../shared/index';
+import type { YMDString } from '../../../shared/dates';
 
 export type CreateBookingPayload = Omit<ApiBooking, 'id' | 'status' | 'startDate' | 'endDate'> & {
-  startDate: string;
-  endDate: string;
+  startDate: YMDString;
+  endDate: YMDString;
 };
 
 export const getBookings = async (params?: {
@@ -43,7 +44,15 @@ export const getBookings = async (params?: {
       message: 'Greška pri učitavanju rezervacija',
       errorDetails: data,
     });
-    throw new Error(data.error || 'Greška pri učitavanju rezervacija');
+    const errorMsg =
+      !Array.isArray(data) && data.error ? data.error : 'Greška pri učitavanju rezervacija';
+    throw new Error(errorMsg);
+  }
+
+  if (Array.isArray(data)) {
+    return {
+      bookings: data,
+    };
   }
 
   return {
@@ -59,8 +68,8 @@ export const createBookingApi = async (payload: CreateBookingPayload): Promise<A
     body: JSON.stringify({
       ...payload,
       // IZMENJENO (DATE-08): Slanje čistog YYYY-MM-DD stringa
-      startDate: String(payload.startDate).slice(0, 10),
-      endDate: String(payload.endDate).slice(0, 10),
+      startDate: payload.startDate,
+      endDate: payload.endDate,
     }),
   });
 
@@ -87,8 +96,8 @@ export const createBookingRequest = async (
     body: JSON.stringify({
       ...payload,
       // IZMENJENO (DATE-08): Slanje čistog YYYY-MM-DD formata
-      startDate: String(payload.startDate).slice(0, 10),
-      endDate: String(payload.endDate).slice(0, 10),
+      startDate: payload.startDate,
+      endDate: payload.endDate,
       // DODATO (PL-06): Prosleđivanje kapaciteta serveru
       capacity: Number(payload.capacity),
     }),
@@ -110,12 +119,6 @@ export const deleteBooking = async (id: string): Promise<void> => {
   }
 };
 
-function toYMDSafe(val: Date | string | undefined | null): string | undefined {
-  if (val === undefined || val === null) return undefined;
-  if (val instanceof Date) return val.toISOString().slice(0, 10);
-  return String(val).slice(0, 10);
-}
-
 export const updateBooking = async (
   id: string,
   payload: UpdateBookingPayload & { notifyGuest?: boolean },
@@ -127,8 +130,8 @@ export const updateBooking = async (
   if (payload.status !== undefined) cleanBody.status = payload.status;
   if (payload.notifyGuest !== undefined) cleanBody.notifyGuest = payload.notifyGuest;
   // IZMENJENO: Šalje YYYY-MM-DD string umesto ISO timestamp-a
-  if (payload.startDate !== undefined) cleanBody.startDate = toYMDSafe(payload.startDate);
-  if (payload.endDate !== undefined) cleanBody.endDate = toYMDSafe(payload.endDate);
+  if (payload.startDate !== undefined) cleanBody.startDate = payload.startDate;
+  if (payload.endDate !== undefined) cleanBody.endDate = payload.endDate;
 
   const response = await apiFetch(`bookings/${id}`, {
     method: 'PATCH',

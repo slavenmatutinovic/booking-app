@@ -13,6 +13,10 @@
 import 'dotenv/config'; // MORA BITI PRVI
 import { logger } from './utils/logger';
 
+import http from 'http';
+import { promisify } from 'util';
+import { disconnectPrisma } from './config/prisma';
+
 import { env } from './config/env';
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
@@ -33,7 +37,6 @@ import { globalApiRateLimiter } from './middleware/rateLimiterMiddleware';
 import { initializeBackupDirectory } from './cron/backupCreation';
 
 const app = express();
-const PORT = env.PORT;
 
 // 🛡️  Poverenje u reverse proxy (Nginx, Render, Vercel) — bez ovoga req.ip vraća
 // IP proxy-ja umesto stvarnog klijenta, što pokvari IP-based rate limiting.
@@ -193,15 +196,70 @@ app.use('/api/bookings', bookingsRouter);
 // ⏰ Pokretanje pozadinskih cron zadataka
 // Pokrećemo inicijalizacioni lanac
 
-// ─── POKRETANJE SERVERA (STARTUP LIFE-CYCLE) ──────────────────────────────────
-const startServer = async () => {
+// ─── POKRETANJE SERVERA I GRACEFUL SHUTDOWN (DEP-06) ─────────────────────────
+export function createGracefulShutdown(options: {
+  server: {
+    listening: boolean;
+    close: (cb?: (err?: Error) => void) => unknown;
+  };
+  disconnectDb: () => Promise<void>;
+  timeoutMs?: number;
+  onExit?: (code: number) => void;
+}) {
+  const {
+    server: targetServer,
+    disconnectDb,
+    timeoutMs = 10_000,
+    onExit = (c) => process.exit(c),
+  } = options;
+  let isShuttingDown = false;
+  const closeHttpServer = promisify(targetServer.close.bind(targetServer));
+
+  return async (signal: string): Promise<void> => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+
+    logger.info(`🛑 Primljen signal ${signal} — započinjem uredno gašenje (Graceful Shutdown)...`);
+
+    const forceExitTimer = setTimeout(() => {
+      logger.error(
+        `⚠️ Graceful shutdown timeout (${timeoutMs}ms) istekao — prisilno gašenje procesa.`,
+      );
+      onExit(1);
+    }, timeoutMs);
+    forceExitTimer.unref();
+
+    try {
+      if (targetServer.listening) {
+        await closeHttpServer();
+        logger.info('✅ HTTP server zatvoren — svi aktivni zahtevi su završeni.');
+      }
+
+      await disconnectDb();
+      logger.info('✅ Konekcije ka bazi podataka su uredno zatvorene.');
+
+      clearTimeout(forceExitTimer);
+      onExit(0);
+    } catch (err) {
+      clearTimeout(forceExitTimer);
+      logger.error({ err }, '❌ Greška prilikom urednog gašenja servera');
+      onExit(1);
+    }
+  };
+}
+
+const server = http.createServer(app);
+const gracefulShutdown = createGracefulShutdown({
+  server,
+  disconnectDb: disconnectPrisma,
+});
+
+const startServer = async (): Promise<void> => {
   try {
-    // 🛡️ KORAK 1: Inicijalizujemo bezbedan bekap folder van web root-a pre podizanja servera
     await initializeBackupDirectory();
     logger.info('📂 Bezbedan bekap direktorijum je uspešno verifikovan i spreman.');
 
-    // 🚀 KORAK 2: Pokrećemo Express server da sluša dolazni saobraćaj
-    app.listen(env.PORT, () => {
+    server.listen(env.PORT, () => {
       logger.info(
         `🚀 Server je uspešno podignut i sluša na portu ${env.PORT} unutar [${env.NODE_ENV}] okruženja.`,
       );
@@ -213,13 +271,19 @@ const startServer = async () => {
       { err: errObj?.message || String(error) },
       '❌ Kritična greška: Neuspešno podizanje servera tokom inicijalizacije:',
     );
-    process.exit(1); // "Fail-fast" princip: gasimo proces ako osnovna infrastruktura fali
+    await disconnectPrisma().catch(() => {});
+    process.exit(1);
   }
 };
 
-initCleanupCron();
-initBackupCron();
-startServer();
+// [IZMENA] Ne pokrećemo server i cron poslove prilikom importa u unit testovima
+if (env.NODE_ENV !== 'test') {
+  process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
+  initCleanupCron();
+  initBackupCron();
+  void startServer();
+}
 
 // ── Handle 404 — Nepostojeće Rute ─────────────────────────────────────────────
 app.use((_req: Request, res: Response) => {
@@ -240,6 +304,22 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
       res.status(404).json({ error: 'Traženi zapis ne postoji.' });
       return;
     }
+  }
+  const rawCause =
+    err && typeof err === 'object' && 'cause' in err
+      ? (err as { cause?: { code?: string } }).cause
+      : undefined;
+  const pgCode =
+    (err && typeof err === 'object' && 'code' in err
+      ? (err as { code?: string }).code
+      : undefined) ?? rawCause?.code;
+
+  if (pgCode === '23P01') {
+    res.status(409).json({
+      error:
+        'Konflikt termina ili cenovnika — izabrani opseg datuma se preklapa sa postojećim zapisom.',
+    });
+    return;
   }
 
   // Prisma timeout greška

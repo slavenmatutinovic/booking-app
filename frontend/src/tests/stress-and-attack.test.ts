@@ -8,6 +8,10 @@
 import { describe, it, expect, vi, beforeEach, Mock } from 'vitest';
 import { SelData, FrontendBooking } from '../types/ui';
 import { ApiBooking } from '../../../shared';
+import { calculateStayPriceShared } from '../../../shared/pricing';
+import { parseYMDString, isValidYMD } from '../../../shared/dates';
+
+import { createBookingApi } from '../api/bookings';
 
 // ── Mock: API ─────────────────────────────────────────────────────────────────
 vi.mock('../api/bookings', () => ({
@@ -32,52 +36,75 @@ vi.mock('react-hot-toast', () => ({
 
 describe('STRES-FE-01: pricingCalculator — edge cases', () => {
   it('vraća 0 noći za iste datume', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice('2027-06-01', '2027-06-01', []);
-    expect(result.totalNights).toBe(0);
+    const result = calculateStayPriceShared({
+      rates: [],
+      startDateInput: parseYMDString('2027-06-01'),
+      totalNights: 0,
+      bookingCapacity: 2,
+      returnBreakdown: false,
+    });
+    if (typeof result === 'number') throw new Error('Očekivan objekat sa breakdown-om');
+    expect(result.breakdown).toHaveLength(0);
     expect(result.totalPrice).toBe(0);
   });
 
   it('hasUnconfiguredDays je true kada nema cenovnika', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
-    const result = calculateClientDynamicPrice('2027-06-01', '2027-06-05', []);
-    expect(result.hasUnconfiguredDays).toBe(true);
-    expect(result.totalPrice).toBe(0);
+    expect(() =>
+      calculateStayPriceShared({
+        rates: [],
+        startDateInput: parseYMDString('2027-06-01'),
+        totalNights: 3,
+        bookingCapacity: 2,
+        returnBreakdown: true,
+      }),
+    ).toThrow('PRICING_FAILED');
   });
 
   it('pravilno računa cenu za 5 noći', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
     const rates = [
       {
         id: 'rate-1',
         apartmentId: 'apt-1',
-        startDate: '2027-01-01',
-        endDate: '2027-12-31',
+        startDate: parseYMDString('2027-01-01'),
+        endDate: parseYMDString('2027-12-31'),
         price: 100,
         capacity: 2,
       },
     ];
-    const result = calculateClientDynamicPrice('2027-06-01', '2027-06-06', rates, 0, 2);
-    expect(result.totalNights).toBe(5);
+    const result = calculateStayPriceShared({
+      rates: rates,
+      startDateInput: parseYMDString('2027-06-01'),
+      totalNights: 5,
+      bookingCapacity: 2,
+      returnBreakdown: false,
+    });
+    if (typeof result === 'number') throw new Error('Očekivan objekat sa breakdown-om');
+    // [IZMENA] Zamenjeno nepostojeće `result.totalNights` dužinom breakdown niza
+    expect(result.breakdown).toHaveLength(5);
     expect(result.totalPrice).toBe(500);
     expect(result.averagePricePerNight).toBe(100);
   });
 
   it('vraća fallback cenu kada kapacitet ne odgovara', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
     const rates = [
       {
         id: 'rate-1',
         apartmentId: 'apt-1',
-        startDate: '2027-01-01',
-        endDate: '2027-12-31',
+        startDate: parseYMDString('2027-01-01'),
+        endDate: parseYMDString('2027-12-31'),
         price: 100,
         capacity: 4, // ← Traži 2, ima 4
       },
     ];
-    const result = calculateClientDynamicPrice('2027-06-01', '2027-06-04', rates, 50, 2);
-    // fallbackPrice=50 se koristi jer kapacitet ne odgovara
-    expect(result.hasUnconfiguredDays).toBe(true);
+    expect(() =>
+      calculateStayPriceShared({
+        rates: rates,
+        startDateInput: parseYMDString('2027-06-01'),
+        totalNights: 4,
+        bookingCapacity: 2,
+        returnBreakdown: true,
+      }),
+    ).toThrow('PRICING_FAILED');
   });
 });
 
@@ -85,28 +112,22 @@ describe('STRES-FE-01: pricingCalculator — edge cases', () => {
 // §2 DATE UTILS — granični slučajevi i timezone robustnost
 // =============================================================================
 
-describe('STRES-FE-02: parseDateStr — robustnost', () => {
-  it('korektno parsira ISO datetime sa UTC zonom', async () => {
-    const { parseDateStr } = await import('../utils/dates');
-    const d = parseDateStr('2027-06-15T00:00:00.000Z');
-    expect(d.getFullYear()).toBe(2027);
-    expect(d.getMonth()).toBe(5);
-    expect(d.getDate()).toBe(15);
+describe('STRES-FE-02: parseYMDString — strogi date-only ugovor', () => {
+  it('odbija ISO datetime sa UTC zonom i prihvata isključivo čist YYYY-MM-DD', () => {
+    expect(() => parseYMDString('2027-06-15T00:00:00.000Z')).toThrow();
+    expect(parseYMDString('2027-06-15')).toBe('2027-06-15');
   });
 
   it('roundtrip za 1. januar (problematičan timezone datum)', async () => {
-    const { parseDateStr, formatDate } = await import('../utils/dates');
-    expect(formatDate(parseDateStr('2027-01-01'))).toBe('2027-01-01');
+    expect(parseYMDString('2027-01-01')).toBe('2027-01-01');
   });
 
   it('roundtrip za 31. decembar', async () => {
-    const { parseDateStr, formatDate } = await import('../utils/dates');
-    expect(formatDate(parseDateStr('2027-12-31'))).toBe('2027-12-31');
+    expect(parseYMDString('2027-12-31')).toBe('2027-12-31');
   });
 
   it('roundtrip za prestupnu godinu 29. februar', async () => {
-    const { parseDateStr, formatDate } = await import('../utils/dates');
-    expect(formatDate(parseDateStr('2028-02-29'))).toBe('2028-02-29');
+    expect(parseYMDString('2028-02-29')).toBe('2028-02-29');
   });
 });
 
@@ -125,8 +146,8 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
   const makeBooking = (start: string, end: string) => ({
     id: 'b1',
     apartmentId: 'apt-1',
-    start,
-    end,
+    start: parseYMDString(start),
+    end: parseYMDString(end),
     guest: 'Test',
     email: 't@t.com',
     color: '#000',
@@ -137,8 +158,8 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
   it('otkriva direktno preklapanje', () => {
     expect(
       bookingsConflict(
-        { start: '2027-06-01', end: '2027-06-10' },
-        makeBooking('2027-06-05', '2027-06-15'),
+        { start: parseYMDString('2027-06-01'), end: parseYMDString('2027-06-10') },
+        makeBooking(parseYMDString('2027-06-05'), parseYMDString('2027-06-15')),
       ),
     ).toBe(true);
   });
@@ -147,8 +168,8 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
     // Hotel logika: Jun 1-5 i Jun 5-10 su isti dan (checkout = checkin)
     expect(
       bookingsConflict(
-        { start: '2027-06-01', end: '2027-06-05' },
-        makeBooking('2027-06-05', '2027-06-10'),
+        { start: parseYMDString('2027-06-01'), end: parseYMDString('2027-06-05') },
+        makeBooking(parseYMDString('2027-06-05'), parseYMDString('2027-06-10')),
       ),
     ).toBe(false);
   });
@@ -156,8 +177,8 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
   it('nema konflikta za potpuno odvojene periode', () => {
     expect(
       bookingsConflict(
-        { start: '2027-06-01', end: '2027-06-05' },
-        makeBooking('2027-07-01', '2027-07-10'),
+        { start: parseYMDString('2027-06-01'), end: parseYMDString('2027-06-05') },
+        makeBooking(parseYMDString('2027-07-01'), parseYMDString('2027-07-10')),
       ),
     ).toBe(false);
   });
@@ -165,7 +186,7 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
   it('otkriva potpuno sadržanu rezervaciju', () => {
     expect(
       bookingsConflict(
-        { start: '2027-06-01', end: '2027-06-30' },
+        { start: parseYMDString('2027-06-01'), end: parseYMDString('2027-06-30') },
         makeBooking('2027-06-05', '2027-06-10'),
       ),
     ).toBe(true);
@@ -174,7 +195,7 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
   it('otkriva obrnuto sadržanu rezervaciju', () => {
     expect(
       bookingsConflict(
-        { start: '2027-06-05', end: '2027-06-07' },
+        { start: parseYMDString('2027-06-05'), end: parseYMDString('2027-06-07') },
         makeBooking('2027-06-01', '2027-06-30'),
       ),
     ).toBe(true);
@@ -183,7 +204,7 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
   it('nema konflikta za jednonoćno boravak odmah posle drugog', () => {
     expect(
       bookingsConflict(
-        { start: '2027-06-10', end: '2027-06-11' },
+        { start: parseYMDString('2027-06-10'), end: parseYMDString('2027-06-11') },
         makeBooking('2027-06-09', '2027-06-10'),
       ),
     ).toBe(false);
@@ -197,7 +218,6 @@ describe('STRES-FE-03: bookingsConflict — kompletni boundary testovi', () => {
 describe('STRES-FE-04: executeCreateBooking — lokalna konflikt provjera', () => {
   it('prikazuje toast error umesto API poziva pri lokalnom konfliktu', async () => {
     const toast = await import('react-hot-toast');
-    const { createBooking } = await import('../api/bookings');
 
     const { executeCreateBooking } = await import('../hooks/calendarActions');
 
@@ -205,8 +225,8 @@ describe('STRES-FE-04: executeCreateBooking — lokalna konflikt provjera', () =
       {
         id: 'b1',
         apartmentId: 'apt-1',
-        start: '2027-06-01',
-        end: '2027-06-10',
+        start: parseYMDString('2027-06-01'),
+        end: parseYMDString('2027-06-10'),
         guest: 'Postojeći',
         email: 'p@p.com',
         color: '#000',
@@ -221,18 +241,20 @@ describe('STRES-FE-04: executeCreateBooking — lokalna konflikt provjera', () =
       email: 'novi@test.com',
       phone: '',
       selData: {
-        startDate: new Date('2027-06-05'),
-        endDate: new Date('2027-06-08'),
+        startDate: parseYMDString('2027-06-05'),
+        endDate: parseYMDString('2027-06-08'),
         aptId: 'apt-1',
       } as SelData,
+      totalPrice: 300,
       bookings: existingBookings,
       setBookings: vi.fn(),
       setSelection: vi.fn(),
       isAdmin: true,
+      capacity: 2,
     });
 
-    // API se ne smije pozvati
-    expect(createBooking).not.toHaveBeenCalled();
+    // [IZMENA] Provera da se API klijent (createBookingApi) nije pozvao kada postoji konflikt
+    expect(createBookingApi).not.toHaveBeenCalled();
     // Toast error mora biti prikazan
     expect(toast.default.error).toHaveBeenCalledWith('Izabrani termin je zauzet!');
   });
@@ -242,19 +264,23 @@ describe('STRES-FE-04: executeCreateBooking — lokalna konflikt provjera', () =
 // §5 XSS SANITIZACIJA — opasan input u guest polju
 // =============================================================================
 
-describe('STRES-FE-05: XSS i opasni input u guest/email polju', () => {
-  it('pricingCalculator ne crashi na xss u startDate stringu', async () => {
-    const { calculateClientDynamicPrice } = await import('../utils/pricingCalculator');
+describe('STRES-FE-05: XSS i opasni input u date poljima', () => {
+  it('parseYMDString i calculateStayPriceShared strogo odbijaju XSS payload u startDate stringu', () => {
+    expect(isValidYMD('<script>alert(1)</script>')).toBe(false);
+    expect(() => parseYMDString('<script>alert(1)</script>')).toThrow();
     expect(() =>
-      calculateClientDynamicPrice('<script>alert(1)</script>', '2027-06-05', []),
-    ).not.toThrow();
+      calculateStayPriceShared({
+        rates: [],
+        startDateInput: '<script>alert(1)</script>' as ReturnType<typeof parseYMDString>,
+        totalNights: 3,
+        bookingCapacity: 2,
+      }),
+    ).toThrow();
   });
 
-  it('parseDateStr ne crashi na prazan string', async () => {
-    const { parseDateStr } = await import('../utils/dates');
-    // NaN datum — ne sme crash, ali nije validan
-    const result = parseDateStr('');
-    expect(result).toBeInstanceOf(Date);
+  it('isValidYMD vraća false za prazan string, a parseYMDString baca grešku', () => {
+    expect(isValidYMD('')).toBe(false);
+    expect(() => parseYMDString('')).toThrow();
   });
 });
 
@@ -295,14 +321,16 @@ describe('STRES-FE-06: Brzo kreiranje i brisanje (optimistic update stabilnost)'
       email: 'brzi@test.com',
       phone: '',
       selData: {
-        startDate: new Date('2027-07-01'),
-        endDate: new Date('2027-07-05'),
+        startDate: parseYMDString('2027-07-01'),
+        endDate: parseYMDString('2027-07-05'),
         aptId: 'apt-1',
       } as SelData,
+      totalPrice: 400,
       bookings: [],
       setBookings,
       setSelection: vi.fn(),
       isAdmin: true,
+      capacity: 2,
     });
 
     // setBookings je pozvan bar jednom

@@ -1,0 +1,108 @@
+{
+  "exportedAt": "2026-12-09T18:35:25.408Z",
+  "version": "1.0",
+  "tables": {
+    "users": [
+      {
+        "id": "cmpesfkvi0000fkttkech324x",
+        "email": "admin@booking.local",
+        "role": "VIEWER",
+        "createdAt": "2026-05-21T01:04:11.119Z"
+      }
+    ],
+    "apartments": [
+      {
+        "id": "ff3e3898-b12d-4dbf-864f-06061ff12bcf",
+        "name": "Apartman 1",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "0c25a6bd-7bb2-4a4c-ae54-6615fb7533a7",
+        "name": "Apartman 2",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "2eb4832b-99f9-49bd-a93a-42ed22a61c35",
+        "name": "Apartman 3",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "d3a7a99c-bbb2-4549-a483-cbff295a260d",
+        "name": "Apartman 4",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "9a820b6c-d626-4f3e-9cee-eeb0585a7706",
+        "name": "Apartman 5",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "c7c7c0f1-862a-446c-8930-b8094153421c",
+        "name": "Apartman 6",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "9e55b9e9-c4fa-4e42-afff-a71819b70411",
+        "name": "Apartman 7",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "93463a89-4a0e-488d-933a-a172564bc35d",
+        "name": "Apartman 8",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "b061aaaa-1f8f-40a2-b1b4-825a23452b92",
+        "name": "Apartman 9",
+        "description": "Opis apartmana 1",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      },
+      {
+        "id": "c9284087-25c1-4056-8716-2c3bef46c0f1",
+        "name": "Apartman 10",
+        "description": "Opis apartmana 2",
+        "isDeleted": false,
+        "deletedAt": null,
+        "createdAt": "2026-12-05T21:27:47.629Z",
+        "updatedAt": "2026-12-05T21:27:47.629Z"
+      }
+    ],
+    "bookings": [],
+    "reservationRequests": []
+  }
+}

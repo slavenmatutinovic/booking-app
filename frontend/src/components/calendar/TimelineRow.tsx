@@ -73,14 +73,6 @@ function TimelineRowComponent({
 }: TimelineRowProps) {
   const currentTodayYMD = todayYMD();
 
-  const dateStrCache = useMemo(() => {
-    const cache = new Map<number, YMDString>();
-    days.forEach((d, i) => {
-      cache.set(i, d);
-    });
-    return cache;
-  }, [days]); // ← Samo kada se promeni days niz
-
   const checkoutDaysSet = useMemo(() => {
     const set = new Set<YMDString>();
     bookings.forEach((b) => {
@@ -92,7 +84,8 @@ function TimelineRowComponent({
   // 1. Provera da li je dan ČVRSTO zauzet (sredina tuđeg boravka)
   const isSolidOccupied = useCallback(
     (dayIndex: number): boolean => {
-      const dateStr = dateStrCache.get(dayIndex);
+      // [IZMENA] Direktno čitanje iz `days` niza umesto iz dateStrCache
+      const dateStr = days[dayIndex];
       if (!dateStr) return false;
 
       // Prolazimo kroz sve rezervacije za ovaj konkretan apartman
@@ -102,7 +95,7 @@ function TimelineRowComponent({
         return dateStr >= b.start && dateStr < b.end; // 🔒 Ključ: strogo manje od b.end
       });
     },
-    [bookings, dateStrCache],
+    [bookings, days],
   );
 
   /**
@@ -124,7 +117,7 @@ function TimelineRowComponent({
         // Zato proveravamo zauzetost samo ako dan nije tačna granica check-out-a.
         if (isSolidOccupied(i)) {
           // Dozvoljavamo preklapanje isključivo ako je to check-out dan prethodne rezervacije
-          const dateStr = dateStrCache.get(i);
+          const dateStr = days[i];
           if (!dateStr) return false;
 
           const isExactCheckOut = checkoutDaysSet.has(dateStr);
@@ -135,7 +128,7 @@ function TimelineRowComponent({
       }
       return true;
     },
-    [days, isSolidOccupied, dateStrCache, checkoutDaysSet],
+    [days, isSolidOccupied, checkoutDaysSet],
   );
   // Bezbedno čitanje selekcije za vizuelni overlay plavog pravougaonika
   const currentSelectionForThisApt = selection && selection.apartmentId === apt.id;
@@ -154,8 +147,7 @@ function TimelineRowComponent({
     <div className="row">
       {/* ── Ćelije ────────────────────────────────────────────────────── */}
       <div className="row-cells">
-        {days.map((_, i) => {
-          const dateStr = dateStrCache.get(i) || '';
+        {days.map((dateStr, i) => {
           const isSolidOcc = isSolidOccupied(i);
           const isPast = dateStr !== '' && dateStr < currentTodayYMD;
           const isT = dateStr !== '' && dateStr === currentTodayYMD;
