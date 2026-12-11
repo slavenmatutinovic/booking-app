@@ -1,5 +1,5 @@
 // shared/dates.ts
-declare const ymdStringBrand: unique symbol;
+export declare const ymdStringBrand: unique symbol;
 
 export type YMDString = string & {
   readonly [ymdStringBrand]: true;

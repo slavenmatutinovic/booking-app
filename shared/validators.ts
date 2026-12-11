@@ -1,6 +1,14 @@
 import { z } from 'zod';
-import { isValidYMD, nightsBetween, parseYMDString, todayYMD, YMDString } from './dates';
+import {
+  todayYMD,
+  nightsBetween,
+  isValidYMD,
+  parseYMDString,
+  type YMDString,
+  type ymdStringBrand,
+} from './dates';
 import { MAX_BOOKING_DAYS } from './index';
+export type { ymdStringBrand } from './dates';
 
 export const ymdDateField = (errorMsg: string) =>
   z
@@ -50,14 +58,15 @@ export const createBookingSchema = z
       .min(1, 'ID apartmana ne može biti prazan.'),
     guest: z
       .string({ message: 'Ime gosta mora biti tekst.' })
+      .trim()
       .min(2, 'Ime gosta mora imati najmanje 2 karaktera.')
-      .max(100, 'Ime gosta je predugačko.')
-      .transform((s: string) => s.trim()),
+      .max(100, 'Ime gosta je predugačko.'),
     email: z
       .string({ message: 'Email je obavezan.' })
+      .trim()
+      .toLowerCase()
       .email({ error: 'Neispravan format email adrese.' })
-      .max(255, 'Email je predugačak.')
-      .transform((s: string) => s.trim().toLowerCase()),
+      .max(255, 'Email je predugačak.'),
     phone: z
       .string({ message: 'Broj telefona mora biti tekst.' })
       .max(30, 'Broj telefona je predugačak.')
@@ -83,36 +92,27 @@ export const createBookingSchema = z
 export const updateBookingSchema = z
   .object({
     apartmentId: z.string().min(1).optional(),
-    guest: z
-      .string()
-      .min(2)
-      .max(100)
-      .transform((s) => s.trim())
-      .optional(),
-    email: z
-      .string()
-      .email()
-      .max(255)
-      .transform((s) => s.trim().toLowerCase())
-      .optional(),
-    phone: z.string().max(30).nullable().optional(),
-    // IZMENJENO: Korišćenje ymdDateField umesto isoDatetime
+    guest: z.string().trim().min(2).max(100).optional(),
+    email: z.string().trim().email().max(150).optional(),
+    phone: z.string().trim().max(30).nullable().optional(),
     startDate: ymdDateField('startDate mora biti u formatu YYYY-MM-DD.').optional(),
     endDate: ymdDateField('endDate mora biti u formatu YYYY-MM-DD.').optional(),
-    capacity: z.coerce.number().int().min(1).max(20).optional(),
     status: z.enum(['CONFIRMED', 'CANCELLED']).optional(),
-    // DODATO (FLOW-11): Kontrola da li se gostu šalje email pri izmeni termina
-    notifyGuest: z.boolean().default(false),
+    capacity: z.coerce.number().int().min(1).max(20).optional(),
+    notifyGuest: z.boolean().optional(),
   })
-  .superRefine((data, ctx) => {
-    if (data.startDate && data.endDate) {
-      validateBookingDatesRefinement(
-        { startDate: data.startDate, endDate: data.endDate },
-        ctx,
-        false,
-      );
-    }
-  });
+  .refine(
+    (data) => {
+      if (data.startDate && data.endDate) {
+        return data.endDate > data.startDate;
+      }
+      return true;
+    },
+    {
+      message: 'Datum odjave mora biti nakon datuma prijave.',
+      path: ['endDate'],
+    },
+  );
 
 // =============================================================================
 // 📝 3. createGuestRequestSchema (Javni zahtev gosta)
@@ -120,16 +120,19 @@ export const updateBookingSchema = z
 export const createGuestRequestSchema = z
   .object({
     apartmentId: z.string().min(1, 'ID apartmana ne može biti prazan.'),
+    // [IZMENA] .trim() ide PRE .min(2) kako nizovi sastavljeni samo od razmaka ("   ") ne bi prošli validaciju
     guest: z
-      .string()
-      .min(2)
-      .max(100)
-      .transform((s: string) => s.trim()),
+      .string({ message: 'Ime gosta mora biti tekst.' })
+      .trim()
+      .min(2, 'Ime gosta mora imati najmanje 2 karaktera.')
+      .max(100, 'Ime gosta je predugačko.'),
+    // [IZMENA] .trim() i .toLowerCase() idu pre .email() da vodeći/prateći razmaci ne bi izazvali grešku
     email: z
-      .string()
+      .string({ message: 'Email je obavezan.' })
+      .trim()
+      .toLowerCase()
       .email('Neispravan format email adrese.')
-      .max(255)
-      .transform((s: string) => s.trim().toLowerCase()),
+      .max(255, 'Email je predugačak.'),
     phone: z
       .string()
       .max(30)
@@ -140,7 +143,7 @@ export const createGuestRequestSchema = z
       (ymd: string) => ymd >= todayYMD(),
       { message: 'Datum početka ne može biti u prošlosti.' },
     ),
-    endDate: ymdDateField('endDate mora biti u formatu YYYY-MM-DD.'),
+    endDate: ymdDateField('endDate mora biti validan datum u formatu YYYY-MM-DD.'),
     // DODATO (PL-06 / FLOW-06): Obavezan kapacitet pri slanju zahteva gosta
     capacity: z.coerce
       .number({ message: 'Kapacitet mora biti broj.' })

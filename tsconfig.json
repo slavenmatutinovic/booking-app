@@ -1,4 +1,15 @@
 {
-  "files": [],
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "lib": ["ES2022", "DOM"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node"],
+    "typeRoots": ["./backend/node_modules/@types", "./node_modules/@types"]
+  },
+  "include": ["playwright.config.ts", "e2e/**/*.ts"],
   "references": [{ "path": "./backend" }, { "path": "./frontend" }]
 }

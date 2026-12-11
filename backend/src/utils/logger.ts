@@ -37,7 +37,7 @@ interface FireAndForgetContext {
  */
 export function fireAndForget(promise: Promise<unknown>, ctx: FireAndForgetContext): void {
   // Directly attach the catch block. Async tasks are guaranteed promises.
-  promise.catch((err: unknown) => {
+  Promise.resolve(promise).catch((err: unknown) => {
     const errMsg =
       err instanceof Error ? err.message : 'Unknown asynchronous background exception.';
 

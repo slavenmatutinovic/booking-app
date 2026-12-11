@@ -1,13 +1,15 @@
 import { z } from 'zod';
-import { ymdDateField } from '../../../shared/validators';
+import { ymdDateField, type ymdStringBrand } from '../../../shared/validators';
 
 export const createApartmentSchema = z.object({
   name: z
     .string({ error: 'Naziv apartmana je obavezan i mora biti tekst' })
+    .trim()
     .min(2, { error: 'Naziv apartmana mora imati najmanje 2 karaktera' })
     .max(100, { error: 'Naziv apartmana je predugačak' }),
   description: z
     .string({ error: 'Opis mora biti tekst' })
+    .trim()
     .max(1000, { error: 'Opis je predugačak' })
     .optional()
     .nullable()

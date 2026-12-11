@@ -4,6 +4,8 @@
 
 import { defineConfig, devices } from '@playwright/test';
 
+const isCI = Boolean((globalThis as { process?: { env?: { CI?: string } } }).process?.env?.CI);
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
@@ -16,22 +18,19 @@ export default defineConfig({
     baseURL: 'http://localhost:5173',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    launchOptions: {
-      slowMo: 600,
-    },
   },
 
   webServer: [
     {
       command: 'npm --prefix backend run dev',
       url: 'http://localhost:4000/api/health',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !isCI,
       timeout: 30_000,
     },
     {
       command: 'npm --prefix frontend run dev',
       url: 'http://localhost:5173',
-      reuseExistingServer: !process.env.CI,
+      reuseExistingServer: !isCI,
       timeout: 30_000,
     },
   ],

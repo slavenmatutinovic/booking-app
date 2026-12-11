@@ -28,7 +28,7 @@ import {
   updateApartment,
   deleteApartment,
 } from '../controllers/apartments.controller';
-import { requireAuth, requireAdmin } from '../middleware/authMiddleware';
+import { requireAuth, requireAdmin, optionalAuth } from '../middleware/authMiddleware';
 import { validateBody } from '../middleware/validateMiddleware';
 import {
   createApartmentSchema,
@@ -65,7 +65,7 @@ router.get('/', getApartments);
  * Detalji jednog apartmana sa pripadajućim aktivnim rezervacijama.
  * Javno dostupno — koristiti za detaljan pregled apartmana.
  */
-router.get('/:id', getApartmentById);
+router.get('/:id', optionalAuth, getApartmentById);
 // =============================================================================
 // 🔑 ADMIN-ONLY RUTE
 // =============================================================================

@@ -45,11 +45,14 @@ export const verifyReservationEmail = async (
 
     const updatedRequest = await prisma.$transaction(
       async (tx) => {
-        await tx.$executeRaw`
+        const lockedApartments = await tx.$queryRaw<{ id: string }[]>`
           SELECT id FROM "Apartment" 
-          WHERE id = ${targetRequest.apartmentId} 
+          WHERE id = ${targetRequest.apartmentId} AND "isDeleted" = false
           FOR UPDATE
         `;
+        if (lockedApartments.length === 0) {
+          throw new Error('APARTMENT_NOT_FOUND');
+        }
         const isConflicting = await findConflictingBooking(
           tx,
           targetRequest.apartmentId,
@@ -115,6 +118,16 @@ export const verifyReservationEmail = async (
     `);
   } catch (error: unknown) {
     logger.error({ err: error }, '❌ verifyReservationEmail exception caught');
+    if (error instanceof Error && error.message === 'APARTMENT_NOT_FOUND') {
+      res.status(404).send(`
+        <div style="font-family: sans-serif; text-align: center; margin-top: 50px;">
+          <h1 style="color: #ef4444;">Apartman više nije dostupan</h1>
+          <p style="color: #4b5563;">Traženi apartman je uklonjen iz ponude.</p>
+          <a href="${env.FRONTEND_URL}" style="color: #2563eb; text-decoration: underline;">Nazad na kalendar</a>
+        </div>
+      `);
+      return;
+    }
     const isBookingConflict =
       error instanceof Error &&
       (error.message.includes('zauzet') ||
@@ -150,7 +163,12 @@ export const createBookingRequest = async (
     const token = randomUUID();
 
     const newRequest = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT id FROM "Apartment" WHERE id = ${apartmentId} FOR UPDATE`;
+      const lockedApartments = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Apartment" WHERE id = ${apartmentId} AND "isDeleted" = false FOR UPDATE
+      `;
+      if (lockedApartments.length === 0) {
+        throw new Error('APARTMENT_NOT_FOUND');
+      }
       const isConflicting = await findConflictingBooking(tx, apartmentId, startDate, endDate);
       if (isConflicting) {
         throw new Error('BOOKING_ALREADY_TAKEN');
@@ -199,6 +217,10 @@ export const createBookingRequest = async (
     });
   } catch (error: unknown) {
     const errMessage = error instanceof Error ? error.message : '';
+    if (errMessage === 'APARTMENT_NOT_FOUND') {
+      res.status(404).json({ error: 'Traženi apartman ne postoji ili više nije u ponudi.' });
+      return;
+    }
     if (errMessage === 'BOOKING_ALREADY_TAKEN') {
       res
         .status(409)

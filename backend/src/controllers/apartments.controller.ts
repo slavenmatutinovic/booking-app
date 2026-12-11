@@ -38,7 +38,7 @@ import { prisma } from '../config/prisma';
 import { logger } from '../utils/logger';
 import { Prisma } from '@prisma/client';
 import { createApartmentSchema, updateApartmentSchema } from '../validators/apartment.validator';
-import { appCache, CACHE_KEYS } from '../utils/cache';
+import { appCache, CACHE_KEYS, invalidateApartmentCache } from '../utils/cache';
 import { prismaDateToDateOnly } from '../../../backend/src/config/persistance/dateAdapter';
 
 // =============================================================================
@@ -151,7 +151,7 @@ export const getApartmentById = async (
 
   // 🛡️ KORAK 1: Provera autentifikacije se izvršava ODMAH na početku zahteva
   const userRole = req.user?.role; // e.g., 'ADMIN', 'VIEWER', or undefined
-  const hasPrivilegedAccess = userRole === 'ADMIN' || userRole === 'VIEWER';
+  const hasPrivilegedAccess = userRole === 'ADMIN';
 
   // 🔒 KORAK 2: Kreiramo unikatni ključ sa sufiksom uloge (auth ili anon) čime pravimo dve izolovane fioke u memoriji
   const cacheKey = `apartment:${safeId}:${hasPrivilegedAccess ? 'auth' : 'anon'}`;
@@ -280,11 +280,11 @@ export const createApartment = async (
       select: { id: true, name: true, description: true },
     });
 
-    logger.info({ apartmentId: apartment.id, name }, '✅ Apartman kreiran');
-    res.status(201).json({ message: 'Apartman je uspešno kreiran', apartment });
-
     // INVALIDACIJA KEŠA — briše se stari niz, novi će se učitati pri sledećem GET pozivu
-    appCache.del(CACHE_KEYS.APARTMENTS);
+    invalidateApartmentCache(apartment.id);
+    logger.info({ apartmentId: apartment.id, name }, '✅ Apartman kreiran');
+
+    res.status(201).json({ message: 'Apartman je uspešno kreiran', apartment });
   } catch (error) {
     // Prisma P2002 = unique constraint violation — ime apartmana je zauzeto
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -334,24 +334,35 @@ export const updateApartment = async (
   try {
     // 🚀 REŠENJE: Filtriramo sve ključeve koji imaju vrednost 'undefined'
     // da bismo zadovoljili restrikciju 'exactOptionalPropertyTypes: true'
-    const updateData = Object.fromEntries(
-      Object.entries(parseResult.data).filter(([_, v]) => v !== undefined),
-    );
+    const updateData: Prisma.ApartmentUpdateInput = {};
+    if (parseResult.data.name !== undefined) {
+      updateData.name = parseResult.data.name;
+    }
+    if (parseResult.data.description !== undefined) {
+      updateData.description = parseResult.data.description ?? '';
+    }
 
     const apartment = await prisma.apartment.update({
-      where: { id: safeId },
+      where: { id: safeId, isDeleted: false },
       data: updateData,
       select: { id: true, name: true, description: true },
     });
 
+    // INVALIDACIJA KEŠA — briše se stari niz, novi će se učitati pri sledećem GET pozivu
+    invalidateApartmentCache(safeId);
+
     logger.info({ apartmentId: safeId }, '✅ Apartman ažuriran');
     res.json({ message: 'Apartman je uspešno ažuriran', apartment });
-
-    // INVALIDACIJA KEŠA — briše se stari niz, novi će se učitati pri sledećem GET pozivu
-    appCache.del(CACHE_KEYS.APARTMENTS);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+    const errObj = error as { code?: string; cause?: { code?: string } };
+    const prismaCode = errObj?.code ?? errObj?.cause?.code;
+
+    if (prismaCode === 'P2025') {
       res.status(404).json({ error: 'Apartman nije pronađen.' });
+      return;
+    }
+    if (prismaCode === 'P2002') {
+      res.status(409).json({ error: 'Apartman sa tim nazivom već postoji.' });
       return;
     }
     logger.error({ err: error }, '❌ updateApartment — greška u bazi');
@@ -399,9 +410,11 @@ export const deleteApartment = async (
     });
 
     logger.info({ apartmentId: safeId, adminId: req.user?.userId }, '✅ Apartman obrisan');
-    res.json({ message: 'Apartman je uspešno obrisan.' });
+
     // INVALIDACIJA KEŠA — briše se stari niz, novi će se učitati pri sledećem GET pozivu
-    appCache.del(CACHE_KEYS.APARTMENTS);
+    invalidateApartmentCache(safeId);
+
+    res.json({ message: 'Apartman je uspešno obrisan.' });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === 'P2025') {

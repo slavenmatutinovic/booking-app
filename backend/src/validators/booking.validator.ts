@@ -3,10 +3,12 @@ import { z } from 'zod';
 import { createBookingSchema } from '../../../shared/validators';
 import { validateBody } from '../middleware/validateMiddleware';
 
-const conditionalCreateSchema = z.object({
-  requestId: z.string().min(1, 'requestId je obavezan'),
-  capacity: z.coerce.number().int().min(1).max(20).optional(),
-});
+const conditionalCreateSchema = z
+  .object({
+    requestId: z.string().min(1, 'requestId je obavezan'),
+    capacity: z.coerce.number().int().min(1).max(20).optional(),
+  })
+  .strict();
 
 /**
  * 🛡️ Conditional Validation Middleware (BUG-02 Fix)

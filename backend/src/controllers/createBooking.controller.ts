@@ -93,7 +93,7 @@ export const createBooking = async (
     const booking = await prisma.$transaction(
       async (tx) => {
         const apartments = await tx.$queryRaw<ApartmentRow[]>`
-          SELECT id FROM "Apartment" WHERE id = ${bookingData.apartmentId} FOR UPDATE
+           SELECT id FROM "Apartment" WHERE id = ${bookingData.apartmentId} AND "isDeleted" = false FOR UPDATE
         `;
         if (!apartments || apartments.length === 0) {
           throw new Error('APARTMENT_NOT_FOUND');
