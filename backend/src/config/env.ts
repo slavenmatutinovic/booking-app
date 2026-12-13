@@ -13,7 +13,14 @@
  *
  * SMTP varijable su opcionalne — aplikacija radi bez email konfiguracije,
  * ali će logujući upozorenje pri pokretanju (emailovi se neće slati).
- */
+ 
+## Deployment Architecture Constraints (SEC-08)
+- **Single-Instance Only:** Aplikacija mora raditi kao jedna Node.js instanca (`instances: 1` u PM2 / 1 replika u Docker-u).
+- **Razlozi:**
+  1. `appCache` (`node-cache`) i `express-rate-limit` koriste lokalni RAM jednog procesa.
+  2. `initBackupCron` i `initCleanupCron` se pokreću unutar procesa i upisuju lokalne fajlove na disk (`booking_app_secure_backups`).
+- **Putanja za horizontalno skaliranje:** Pre pokretanja više instanci iza load balancera, potrebno je uvesti `REDIS_URL` sa `ioredis` + `rate-limit-redis` i izdvojiti cron poslove u poseban worker proces.
+*/
 
 import { z } from 'zod';
 import 'dotenv/config'; // Osigurava da su .env varijable učitane pre provere
@@ -108,6 +115,17 @@ const envSchema = z
       .string()
       .default('false')
       .transform((v) => v === 'true'),
+    TRUST_PROXY: z
+      .string()
+      .optional()
+      .transform((val) => {
+        if (!val || val === 'false') return false;
+        if (val === 'true') return 1;
+        const num = Number(val);
+        return Number.isInteger(num) && num >= 0 ? num : 1;
+      }),
+    INSTANCE_MODE: z.enum(['single', 'multi']).default('single'),
+    REDIS_URL: z.string().url().optional(),
   })
   // [NOVO] Stroga validacija produkcijskih URL-ova (obaveznost, HTTPS protokol i zabrana localhost-a)
   .superRefine((data, ctx) => {
@@ -131,6 +149,19 @@ const envSchema = z
             code: 'custom',
             path: ['BACKEND_URL'],
             message: 'BACKEND_URL u produkciji ne sme pokazivati na localhost ili 127.0.0.1.',
+          });
+        }
+      }
+      const pm2InstanceId = process.env.NODE_APP_INSTANCE;
+      const isClusterWorker = pm2InstanceId !== undefined && pm2InstanceId !== '0';
+
+      if (data.INSTANCE_MODE === 'multi' || isClusterWorker) {
+        if (!data.REDIS_URL) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['REDIS_URL'],
+            message:
+              'SEC-08: Multi-instance / cluster režim zahteva REDIS_URL za deljeni session cache i rate limiting. Trenutna konfiguracija podržava isključivo single-instance deployment.',
           });
         }
       }

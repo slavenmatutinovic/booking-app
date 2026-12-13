@@ -7,7 +7,6 @@ import { env } from '../backend/src/config/env';
 import { addDaysYMD, todayYMD } from '../shared/dates';
 import { dateOnlyToPrismaDate } from '../backend/src/config/persistance/dateAdapter';
 
-const BACKEND_URL = env.BACKEND_URL;
 const ADMIN_EMAIL = 'admin@booking.local';
 const ADMIN_PASSWORD = env.ADMIN_SEED_PASSWORD || 'admin1234';
 
@@ -75,6 +74,7 @@ test.describe('Kritičan tok rezervacije: Od zahteva gosta do admin odobrenja', 
     await expect(modal).toBeHidden({ timeout: 10_000 });
 
     // ── FAZA 2: EMAIL VERIFIKACIJA ───────────────────────────────────────────
+    // ── FAZA 2: EMAIL VERIFIKACIJA (GET preview + klik na dugme -> POST potvrda) ──
     const createdRequest = await prisma.reservationRequest.findFirst({
       where: { email: TEST_GUEST.email, status: 'PENDING_EMAIL' },
       orderBy: { createdAt: 'desc' },
@@ -83,8 +83,19 @@ test.describe('Kritičan tok rezervacije: Od zahteva gosta do admin odobrenja', 
     expect(createdRequest).not.toBeNull();
     expect(createdRequest?.emailToken).toBeTruthy();
 
+    // Otvaramo frontend stranicu /verify (umesto direktnog API GET-a)
     const verifyPage = await guestContext.newPage();
-    await verifyPage.goto(`${BACKEND_URL}/api/bookings/verify?token=${createdRequest!.emailToken}`);
+    await verifyPage.goto(`/verify?token=${encodeURIComponent(createdRequest!.emailToken!)}`);
+
+    // 1. Stranica učitava read-only pregled bez promene statusa u bazi
+    await expect(verifyPage.locator('h1')).toContainText('Potvrdite vaš zahtev za rezervaciju');
+    const stillPendingEmail = await prisma.reservationRequest.findUnique({
+      where: { id: createdRequest!.id },
+    });
+    expect(stillPendingEmail?.status).toBe('PENDING_EMAIL');
+
+    // 2. Gost klikom na dugme šalje atomski POST /api/bookings/verify
+    await verifyPage.getByRole('button', { name: /Potvrdi zahtev za rezervaciju/i }).click();
     await expect(verifyPage.locator('h1')).toContainText('Email uspešno verifikovan');
 
     // ── FAZA 3: ADMIN PRIJAVA I ODOBRAVANJE ZAHTEVA ──────────────────────────

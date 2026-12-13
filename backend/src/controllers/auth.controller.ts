@@ -66,24 +66,37 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
 // ─── POST /api/auth/logout ─────────────────────────────────────────────────────
 export const logout = async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
   const userId = req.user?.userId;
-  if (userId) {
-    logger.info({ userId }, '🚪 Korisnik se odjavio - token se poništava');
 
-    try {
-      await prisma.user.update({
-        where: { id: userId },
-        data: { tokenVersion: { increment: 1 } },
-      });
-    } catch (dbError) {
-      // Logujemo ali NE blokiramo logout — korisnik se odjavljuje čak i ako DB pada
-      logger.error({ err: dbError, userId }, '⚠️ logout — tokenVersion nije inkrementovan');
-    }
+  if (!userId) {
+    res.clearCookie('token', getCookieOptions());
+    res.status(401).json({ error: 'Sesija nije pronađena.' });
+    return;
   }
+  logger.info({ userId }, '🚪 Korisnik se odjavio — pokrećem server-side opoziv tokena');
 
-  appCache.del(`user:session:${userId}`); // Čistimo keš za ovog korisnika
-
+  // Uvek brišemo lokalni keš i browser cookie kako ovaj pregledač ne bi ostao prijavljen
+  appCache.del(`user:session:${userId}`);
   res.clearCookie('token', getCookieOptions());
-  res.json({ message: 'Odjavljeni ste' });
+
+  try {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { tokenVersion: { increment: 1 } },
+    });
+
+    logger.info({ userId }, '✅ Server-side opoziv tokena uspešno završen (tokenVersion uvećan)');
+    res.status(200).json({ message: 'Odjavljeni ste i sesija je opozvana.' });
+  } catch (dbError) {
+    // SEC-07: Nikada ne vraćamo 200 OK ako revokacija u bazi nije uspela!
+    logger.error(
+      { err: dbError, userId },
+      '🚨 SEC-07 CRITICAL: Server-side opoziv JWT tokena NIJE uspeo zbog greške u bazi!',
+    );
+    res.status(503).json({
+      error:
+        'Odjava u pregledaču je izvršena, ali server-side opoziv sesije nije uspeo zbog greške u bazi. Pokušajte ponovo.',
+    });
+  }
 };
 
 // ─── GET /api/auth/me ──────────────────────────────────────────────────────────

@@ -165,3 +165,8 @@ export const conditionalGuestSchema = z.object({
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
 export type UpdateBookingInput = z.infer<typeof updateBookingSchema>;
 export type CreateGuestRequestInput = z.infer<typeof createGuestRequestSchema>;
+
+// [NOVO] Zod šema za atomsku POST potvrdu verifikacionog tokena
+export const verifyTokenSchema = z.object({
+  token: z.string().trim().min(1, 'Verifikacioni token je obavezan.'),
+});

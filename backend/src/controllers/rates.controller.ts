@@ -9,6 +9,12 @@ import {
   prismaDateToDateOnly,
 } from '../../../backend/src/config/persistance/dateAdapter';
 import { ApartmentRateData } from '../../../shared';
+import { eurosToCents, centsToEuros } from '../../../shared/pricing';
+
+function toExactPriceDecimal(rawPrice: number | string): Prisma.Decimal {
+  const cents = eurosToCents(rawPrice);
+  return new Prisma.Decimal(centsToEuros(cents).toFixed(2));
+}
 
 function toRateDto(rate: {
   id: string;
@@ -30,7 +36,7 @@ function toRateDto(rate: {
 
 /**
  * 💰 POST /api/apartments/rates
- * Svrha: Definiše novi sezonski cenovnik za apartman sa proverom preklapanja opsega.
+ * Svrha: Definiše novi sezonski cenovnik za apartman unutar transakcije sa FOR UPDATE zaključavanjem (API-18).
  */
 export const createApartmentRate = async (
   req: Request,
@@ -40,45 +46,56 @@ export const createApartmentRate = async (
   logger.info({ adminId: req.user?.userId }, '💰 Pokušaj unosa novog sezonskog cenovnika');
 
   try {
-    // 🛡️ Prolazimo ceo req objekat kroz šemu
-
     const { apartmentId, startDate, endDate, price, capacity } =
       req.body as CreateApartmentRateInput['body'];
 
     const prismaStart = dateOnlyToPrismaDate(startDate);
     const prismaEnd = dateOnlyToPrismaDate(endDate);
 
-    // 2. 🛡️ COLLISION INSPECTION LOOKUP:
-    // Check if another configured rate block already maps over any slice of the chosen window
-    const overlappingRate = await prisma.apartmentRate.findFirst({
-      where: {
-        apartmentId,
-        capacity,
-        startDate: { lt: prismaEnd },
-        endDate: { gt: prismaStart },
+    const newRate = await prisma.$transaction(
+      async (tx) => {
+        // 1. Zaključavanje reda apartmana (sprečava race condition kod istovremenih upisa)
+        const lockedApartments = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Apartment"
+          WHERE id = ${apartmentId} AND "isDeleted" = false
+          FOR UPDATE
+        `;
+
+        if (lockedApartments.length === 0) {
+          throw new Error('APARTMENT_NOT_FOUND');
+        }
+
+        // 2. Provera preklapanja unutar iste transakcije pod zaključavanjem
+        const overlappingRate = await tx.apartmentRate.findFirst({
+          where: {
+            apartmentId,
+            capacity,
+            startDate: { lt: prismaEnd },
+            endDate: { gt: prismaStart },
+          },
+        });
+
+        if (overlappingRate) {
+          const existingStart = prismaDateToDateOnly(overlappingRate.startDate);
+          const existingEnd = prismaDateToDateOnly(overlappingRate.endDate);
+          throw new Error(
+            `RATE_CONFLICT:Izabrani period se preklapa sa već postojećim cenovnikom [${existingStart} do ${existingEnd}] koji iznosi ${overlappingRate.price}€.`,
+          );
+        }
+
+        // 3. Bezbedan upis u PostgreSQL
+        return tx.apartmentRate.create({
+          data: {
+            apartmentId,
+            startDate: prismaStart,
+            endDate: prismaEnd,
+            price: toExactPriceDecimal(price),
+            capacity,
+          },
+        });
       },
-    });
-
-    if (overlappingRate) {
-      const existingStart = prismaDateToDateOnly(overlappingRate.startDate);
-      const existingEnd = prismaDateToDateOnly(overlappingRate.endDate);
-
-      res.status(409).json({
-        error: `Izabrani period se preklapa sa već postojećim cenovnikom [${existingStart} do ${existingEnd}] koji iznosi ${overlappingRate.price}€.`,
-      });
-      return;
-    }
-
-    // 3. Persist the clean new rate interval matrix directly into PostgreSQL
-    const newRate = await prisma.apartmentRate.create({
-      data: {
-        apartmentId,
-        startDate: prismaStart,
-        endDate: prismaEnd,
-        price,
-        capacity,
-      },
-    });
+      { timeout: 5000 },
+    );
 
     invalidateApartmentCache(apartmentId);
     logger.info({ rateId: newRate.id, apartmentId }, '✅ Sezonski cenovnik uspešno sačuvan');
@@ -87,7 +104,30 @@ export const createApartmentRate = async (
       message: 'Sezonski cenovnik uspešno kreiran.',
       rate: toRateDto(newRate),
     });
-  } catch (error) {
+  } catch (error: unknown) {
+    if (error instanceof Error) {
+      if (error.message === 'APARTMENT_NOT_FOUND') {
+        res.status(404).json({ error: 'Apartman nije pronađen ili je obrisan.' });
+        return;
+      }
+      if (error.message.startsWith('RATE_CONFLICT:')) {
+        res.status(409).json({ error: error.message.replace('RATE_CONFLICT:', '') });
+        return;
+      }
+    }
+
+    // Poslednja linija odbrane: PostgreSQL EXCLUDE constraint (kod 23P01)
+    const serialized = JSON.stringify(
+      error,
+      Object.getOwnPropertyNames(typeof error === 'object' && error !== null ? error : {}),
+    );
+    if (serialized.includes('23P01') || serialized.includes('ApartmentRate_no_overlapping')) {
+      res.status(409).json({
+        error: 'Izabrani period se preklapa sa već postojećim cenovnikom za ovaj kapacitet.',
+      });
+      return;
+    }
+
     logger.error({ err: error }, '❌ Greška unutar createApartmentRate kontrolera');
     next(error);
   }
@@ -106,7 +146,6 @@ export const deleteApartmentRate = async (
   }
 
   try {
-    // 1. Pronađi zapis da uzmemo apartmentId pre nego što ga obrišemo
     const rate = await prisma.apartmentRate.findUnique({
       where: { id },
       select: { apartmentId: true },
@@ -117,18 +156,19 @@ export const deleteApartmentRate = async (
       return;
     }
 
-    // 2. Trajno brisanje iz PostgreSQL baze
     await prisma.apartmentRate.delete({
       where: { id },
     });
 
-    // 3. 🛡️ SELEKTIVNA INVALIDACIJA KEŠA: Izbacujemo snapshot tog apartmana iz RAM-a
     invalidateApartmentCache(rate.apartmentId);
-    // Takođe invalidiramo opštu listu apartmana za kalendar kako bi povukao sveže cene
 
     logger.info({ rateId: id, apartmentId: rate.apartmentId }, '🗑️ Sezonska cena uspešno obrisana');
     res.json({ message: 'Sezonska cena je uspešno obrisana.' });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+      res.status(404).json({ error: 'Sezonska cena nije pronađena.' });
+      return;
+    }
     logger.error({ err: error, rateId: id }, '❌ Greška unutar deleteApartmentRate kontrolera');
     next(error);
   }
@@ -139,15 +179,16 @@ export const updateApartmentRate = async (
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
-  // Sigurno kastujemo ID iz parametara i cenu iz body-ja nakon Zod validacije
   const id = String(req.params.id);
   const { price } = req.body;
 
   try {
-    // 1. Ažuriramo cenu u bazi i odmah izvlačimo apartmentId za keš
     const updatedRate = await prisma.apartmentRate.update({
-      where: { id },
-      data: { price },
+      where: {
+        id,
+        apartment: { isDeleted: false },
+      },
+      data: { price: toExactPriceDecimal(price) },
       select: {
         id: true,
         apartmentId: true,
@@ -158,7 +199,6 @@ export const updateApartmentRate = async (
       },
     });
 
-    // 2. 🛡️ INVALIDACIJA KEŠA: Čistimo memoriju za taj apartman i globalnu listu
     invalidateApartmentCache(updatedRate.apartmentId);
 
     logger.info(
@@ -173,7 +213,6 @@ export const updateApartmentRate = async (
   } catch (error) {
     logger.error({ err: error, rateId: id }, '❌ Greška unutar updateApartmentRate kontrolera');
 
-    // Ako zapis ne postoji u bazi (Prisma kod P2025)
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
       res.status(404).json({ error: 'Sezonska cena nije pronađena.' });
       return;
@@ -196,7 +235,6 @@ export const getApartmentRates = async (
   }
 
   try {
-    // 1. Provera memorijskog keša za ovaj specifičan apartman
     const cacheKey = `apartment_rates:${apartmentId}`;
     const cachedRates = appCache.get(cacheKey);
     if (cachedRates) {
@@ -204,7 +242,6 @@ export const getApartmentRates = async (
       return;
     }
 
-    // 2. Provera da li apartman uopšte postoji i da nije soft-deleted
     const apartmentExists = await prisma.apartment.findFirst({
       where: { id: apartmentId, isDeleted: false },
     });
@@ -214,7 +251,6 @@ export const getApartmentRates = async (
       return;
     }
 
-    // 3. Povlačenje svih cena sortiranih hronološki po datumu početka
     const rates = await prisma.apartmentRate.findMany({
       where: { apartmentId },
       orderBy: { startDate: 'asc' },
@@ -228,7 +264,6 @@ export const getApartmentRates = async (
       },
     });
 
-    // 4. Upis u keš na 1 sat (3600 sekundi)
     const mappedRates = rates.map(toRateDto);
     appCache.set(cacheKey, mappedRates, 3600);
 

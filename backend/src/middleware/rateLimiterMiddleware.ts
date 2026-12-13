@@ -77,9 +77,35 @@ export const mutationRateLimiter = createIdentityRateLimiter({
 });
 
 // Highly strict policy protecting sensitive data compilation entries (Login attempts)
-export const sensitiveAuthRateLimiter = createIdentityRateLimiter({
-  windowMs: 15 * 60 * 1000, // 15 Minute lockout block duration window
-  max: 5, // Restrict authorization pipelines to a maximum of 5 attempts
+export const sensitiveAuthRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minuta
+  max: 5, // Maksimalno 5 neuspešnih pokušaja u 15 minuta
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  skip: shouldSkipRateLimit,
+  keyGenerator: (req: Request): string => {
+    const normalizedIp = ipKeyGenerator(req.ip || 'unknown');
+    const rawBody = req.body as Record<string, unknown> | undefined;
+    const rawEmail = typeof rawBody?.email === 'string' ? rawBody.email.trim().toLowerCase() : '';
+    const accountKey = rawEmail ? rawEmail.slice(0, 255) : 'no-email';
+    return `auth:${normalizedIp}:${accountKey}`;
+  },
+  handler: (req: Request, res: Response, _next, options: Options): void => {
+    const rawBody = req.body as Record<string, unknown> | undefined;
+    const emailHint =
+      typeof rawBody?.email === 'string' ? rawBody.email.trim().toLowerCase() : 'nepoznat';
+
+    logger.warn(
+      { ip: req.ip, email: emailHint, path: req.originalUrl, windowMs: options.windowMs },
+      '🚨 SEC-03: Previše neuspešnih pokušaja prijave! Privremena blokada aktivirana.',
+    );
+
+    res.status(429).json({
+      error: options.message,
+      retryAfterMs: options.windowMs,
+    });
+  },
   message: 'Previše neuspešnih pokušaja prijave. Pristup je privremeno blokiran na 15 minuta.',
 });
 
@@ -97,4 +123,10 @@ export const standaloneRequestsLimiter = createIdentityRateLimiter({
   max: 5, // Maksimalno 5 slanja zahteva
   message:
     'Previše poslatih zahteva za rezervaciju. Molimo sačekajte 10 minuta pre sledećeg pokušaja.',
+});
+
+export const publicVerificationRateLimiter = createIdentityRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: 'Previše pokušaja verifikacije. Molimo pokušajte ponovo za 15 minuta.',
 });

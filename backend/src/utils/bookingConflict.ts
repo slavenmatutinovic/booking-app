@@ -1,7 +1,7 @@
 // backend/src/utils/bookingConflict.ts
 import { prisma } from '../config/prisma';
-import { ApartmentRate } from '@prisma/client';
-import { calculateStayPriceShared } from '../../../shared/pricing';
+import { ApartmentRate, Prisma } from '@prisma/client';
+import { calculateStayPriceShared, centsToEuros } from '../../../shared/pricing';
 import { ApartmentRateData } from '../../../shared/index';
 import { YMDString } from '../../../shared/dates';
 import {
@@ -50,4 +50,17 @@ export const calculateStayPrice = (
     totalNights,
     bookingCapacity,
   }) as number;
+};
+
+/**
+ * Vraća egzaktan Prisma.Decimal(10, 2) spreman za upis u bazu (API-20).
+ */
+export const calculateStayPriceDecimal = (
+  rates: readonly ApartmentRate[],
+  startDate: YMDString,
+  totalNights: number,
+  bookingCapacity: number,
+): Prisma.Decimal => {
+  const exactEuros = calculateStayPrice(rates, startDate, totalNights, bookingCapacity);
+  return new Prisma.Decimal(centsToEuros(Math.round(exactEuros * 100)).toFixed(2));
 };

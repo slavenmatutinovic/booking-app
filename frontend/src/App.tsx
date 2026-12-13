@@ -49,6 +49,7 @@ import { remoteLogger } from './utils/remoteLogger';
 import type { AuthUser } from '../../shared/index';
 import { Toaster } from 'react-hot-toast';
 import { AdminRatesPage } from './components/AdminRatesPage';
+import { VerifyBookingPage } from './components/VerifyBookingPage';
 
 // =============================================================================
 // 🛡️  ADMIN GUARD KOMPONENTA (Klijentski čuvar rute)
@@ -223,6 +224,8 @@ function App() {
             </RequireAdmin>
           }
         />
+
+        <Route path="/verify" element={<VerifyBookingPage />} />
 
         {/* 🔀 Sve ostale putanje — preusmeri na odgovarajuće */}
         <Route path="*" element={<Navigate to="/calendar" replace />} />

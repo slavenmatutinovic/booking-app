@@ -122,9 +122,19 @@ export default function ApartmentRatesManager({
         </h3>
 
         {existingRates.length === 0 ? (
-          <p style={{ fontSize: '13px', color: '#9ca3af', fontStyle: 'italic' }}>
-            Nema konfigurisanih sezonskih cena. Koristi se podrazumevani cenovnik.
-          </p>
+          <div
+            style={{
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#991b1b',
+              padding: '12px 16px',
+              borderRadius: '6px',
+              fontSize: '13px',
+            }}
+          >
+            ⚠️ <strong>Nema konfigurisanih sezonskih cena.</strong> Rezervacije za ovaj apartman
+            nisu moguće dok se ne unese bar jedan sezonski cenovnik.
+          </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
             {unikatniKapaciteti.map((trenutniKapacitet) => {

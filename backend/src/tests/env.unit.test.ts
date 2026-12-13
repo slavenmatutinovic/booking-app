@@ -107,3 +107,28 @@ describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
     });
   });
 });
+it('ENV-09 (SEC-08) — Pada ako je zadat INSTANCE_MODE=multi bez REDIS_URL', () => {
+  expect(() =>
+    parseEnv({
+      ...VALID_BASE_ENV,
+      NODE_ENV: 'production',
+      BACKEND_URL: 'https://zaostrog-apartmani.hr',
+      FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+      INSTANCE_MODE: 'multi',
+    }),
+  ).toThrow(/SEC-08: Multi-instance/);
+});
+
+it('ENV-10 (SEC-08) — Prihvata INSTANCE_MODE=multi kada je zadat validan REDIS_URL', () => {
+  const parsed = parseEnv({
+    ...VALID_BASE_ENV,
+    NODE_ENV: 'production',
+    BACKEND_URL: 'https://zaostrog-apartmani.hr',
+    FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+    INSTANCE_MODE: 'multi',
+    REDIS_URL: 'redis://localhost:6379',
+  });
+
+  expect(parsed.INSTANCE_MODE).toBe('multi');
+  expect(parsed.REDIS_URL).toBe('redis://localhost:6379');
+});

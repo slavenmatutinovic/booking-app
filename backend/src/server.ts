@@ -24,7 +24,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import { login, logout, getMe } from './controllers/auth.controller';
-import { requireAuth } from './middleware/authMiddleware';
+import { requireAuth, optionalAuth } from './middleware/authMiddleware';
 import bookingsRouter from './routes/bookingsRoutes';
 import healthRouter from './routes/healthRoutes';
 import apartmentsRouter from './routes/apartmentsRoutes';
@@ -33,20 +33,25 @@ import { initCleanupCron } from './cron/cleanupCron';
 import { initBackupCron } from './cron/backupCreation';
 import { Prisma } from '@prisma/client';
 import compression from 'compression';
-import { globalApiRateLimiter } from './middleware/rateLimiterMiddleware';
+import { globalApiRateLimiter, sensitiveAuthRateLimiter } from './middleware/rateLimiterMiddleware';
 import { initializeBackupDirectory } from './cron/backupCreation';
+import { verifyCsrfOrigin } from './middleware/csrfOriginMiddleware';
 
 const app = express();
 
 // 🛡️  Poverenje u reverse proxy (Nginx, Render, Vercel) — bez ovoga req.ip vraća
 // IP proxy-ja umesto stvarnog klijenta, što pokvari IP-based rate limiting.
 if (env.NODE_ENV === 'production') {
-  app.set('trust proxy', 1);
+  app.set('trust proxy', env.TRUST_PROXY !== false ? env.TRUST_PROXY : 1);
+} else {
+  app.set('trust proxy', false);
 }
 
 // =============================================================================
 // 🟢  AUTOMATED GLOBAL PRODUCTION HTTPS ENFORCEMENT REDIRECT
 // =============================================================================
+
+const canonicalOrigin = new URL(env.BACKEND_URL).origin;
 if (env.NODE_ENV === 'production') {
   app.use((req: Request, res: Response, next: NextFunction) => {
     // Standard reverse proxy tracking header parameter evaluation check
@@ -54,12 +59,13 @@ if (env.NODE_ENV === 'production') {
       next(); // Traffic layer is already secure, advance context execution forward safely
     } else {
       logger.info(
-        { ip: req.ip, path: req.originalUrl },
+        { ip: req.ip, host: req.get('host'), path: req.originalUrl },
         '🔒 [HTTPS GUARD] Presrećem nesiguran HTTP zahtev — preusmeravam na bezbedan SSL kanal...',
       );
 
-      // Force a clean permanent browser-cached URL redirect targeting the safe SSL tunnel structure
-      res.redirect(301, `https://${req.get('host')}${req.originalUrl}`);
+      // Koristimo isključivo kanonski origin iz env.BACKEND_URL, nikada neprovereni req.get('host')
+      const safePath = req.originalUrl.startsWith('/') ? req.originalUrl : `/${req.originalUrl}`;
+      res.redirect(301, `${canonicalOrigin}${safePath}`);
     }
   });
 }
@@ -79,7 +85,7 @@ app.use(
     hsts: { maxAge: 31536000, includeSubDomains: true },
   }),
 );
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 app.use(
   compression({
@@ -91,13 +97,17 @@ app.use(
 );
 
 app.use(cookieParser());
+app.use('/api', verifyCsrfOrigin);
 
 // Pravimo listu dozvoljenih adresa
-const allowedOrigins = [
-  'http://localhost:5173', // Lokalni razvoj (Vite podrazumevano)
-  'http://127.0.0.1:5173', // IP alternativa za lokalni razvoj
-  env.FRONTEND_URL, // Zvanični produkcijski URL
-].filter((url): url is string => Boolean(url)); // Čistimo potencijalne undefined/
+const allowedOrigins =
+  env.NODE_ENV === 'production'
+    ? [env.FRONTEND_URL]
+    : ['http://localhost:5173', 'http://127.0.0.1:5173', env.FRONTEND_URL];
+
+const uniqueAllowedOrigins = Array.from(
+  new Set(allowedOrigins.filter((url): url is string => Boolean(url))),
+);
 
 // 🔀 CORS konfiguracija sa dinamičkim i eksplicitnim Origin-om (Neophodno za credentials)
 app.use(
@@ -116,7 +126,7 @@ app.use(
         return;
       }
 
-      if (allowedOrigins.includes(origin)) {
+      if (uniqueAllowedOrigins.includes(origin)) {
         callback(null, true);
       } else {
         logger.warn({ origin }, '🚫 CORS blokirao pristup sa nepoznate adrese');
@@ -130,14 +140,6 @@ app.use(
 );
 
 // ── Rate Limiting ─────────────────────────────────────────────────────────────
-const globalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: env.NODE_ENV === 'development' ? 5000 : 300,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Previše zahteva. Pokušajte ponovo za 15 minuta.' },
-});
-app.use(globalLimiter); // Pre svih ruta
 
 // 🗺️ Osnovna test ruta za proveru ispravnosti servera
 app.get('/api/test', (_req, res) => {
@@ -153,32 +155,24 @@ app.use('/api/health', healthRouter);
 // 🛡️ REŠENJE SEC-03: Rate Limiter specifično za primanje logova sa frontenda
 const logLimiter = rateLimit({
   windowMs: 60 * 1000, // 1 minut
-  max: env.NODE_ENV === 'development' ? 200 : 30, // Maksimalno 30 logova u minuti po korisniku na produkciji
+  max: env.NODE_ENV === 'development' ? 200 : 30,
   standardHeaders: true,
   legacyHeaders: false,
+  skip: () => env.DISABLE_RATE_LIMITER === true,
   message: { error: 'Previše poslatih logova. Zahtev blokiran zbog bezbednosti.' },
 });
-app.use('/api', logLimiter, logRouter);
+app.use('/api/logs', logLimiter, logRouter);
 
 // ── 2. IDENTITY-AWARE GLOBAL API LIMITER (BUG-09 Fix) ───────────────────────
 // Postavljamo ga ODMAH ISPOD logera. On presreće sve preostale biznis rute na /api
 // i pametno prati korisnike iza NAT-a po njihovom unikatnom 'userId'-ju!
-app.use('/api', globalApiRateLimiter);
+app.use('/api', optionalAuth, globalApiRateLimiter);
 
 // ── Auth rute ─────────────────────────────────────────────────────────────────
 
-// 🛑  Rate limiter za login je odvojen od globalnog jer dozvoljava svega 15 pokušaja
-// u 15 minuta po IP adresi — zaštita od brute force napada na lozinke.
-const loginLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minuta
-  max: env.NODE_ENV === 'development' ? 200 : 30, // Viši limit za developera
-  standardHeaders: true, // Šalje X-RateLimit-* zaglavlja sa info o preostalom broju pokušaja
-  legacyHeaders: false,
-  message: { error: 'Previše pokušaja logovanja. Pokušajte ponovo za 15 minuta.' },
-});
 // ISPRAVKA NOV-10: Redosled middleware — loginLimiter pre registracije auth ruta
 const authRouter = express.Router();
-authRouter.post('/login', loginLimiter, login);
+authRouter.post('/login', sensitiveAuthRateLimiter, login);
 authRouter.post('/logout', requireAuth, logout);
 // ISPRAVKA: getMe handler prebačen ovde iz inline koda u server.ts
 authRouter.get('/me', requireAuth, getMe);
@@ -325,6 +319,13 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   // Prisma timeout greška
   if (err instanceof Prisma.PrismaClientUnknownRequestError) {
     res.status(503).json({ error: 'Baza podataka privremeno nedostupna.' });
+    return;
+  }
+  if (
+    err instanceof Error &&
+    (err.message.includes('CORS Policy') || err.message.includes('CORS polise'))
+  ) {
+    res.status(403).json({ error: 'Pristup odbijen od strane CORS polise.' });
     return;
   }
 

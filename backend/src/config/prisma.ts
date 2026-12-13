@@ -41,7 +41,7 @@ let prismaInstance: ReturnType<typeof createExtendedPrismaClient>;
 let poolInstance: pg.Pool | undefined;
 
 if (!globalForPrisma.prisma) {
-  const poolInstance = new pg.Pool({
+  poolInstance = new pg.Pool({
     connectionString: env.DATABASE_URL,
     max: 10,
     idleTimeoutMillis: 30000,

@@ -26,7 +26,7 @@ import { ApiError, MAX_BOOKING_DAYS } from '../../../shared/index';
 import { runCombinedBackup } from '../cron/backupCreation';
 import { sendBookingCancellation, sendBookingModification } from '../utils/emailService';
 import { invalidateBookingCache } from '../utils/cache';
-import { findConflictingBooking, calculateStayPrice } from '../utils/bookingConflict';
+import { findConflictingBooking, calculateStayPriceDecimal } from '../utils/bookingConflict';
 import {
   dateOnlyToPrismaDate,
   prismaDateToDateOnly,
@@ -175,7 +175,7 @@ export const updateBooking = async (
             throw new Error('CRITICAL_INVALID_BOOKING_CAPACITY');
           }
 
-          updateData.totalPrice = calculateStayPrice(
+          updateData.totalPrice = calculateStayPriceDecimal(
             rates,
             finalStartYMD,
             totalNights,

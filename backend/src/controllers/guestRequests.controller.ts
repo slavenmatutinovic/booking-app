@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+
 import { prisma } from '../config/prisma';
 import { fireAndForget, logger } from '../utils/logger';
 import { randomUUID } from 'crypto';
@@ -12,141 +13,228 @@ import {
 } from '../../../backend/src/config/persistance/dateAdapter';
 import { CreateGuestRequestInput } from '../../../shared/validators';
 
-export const verifyReservationEmail = async (
+const MAX_PENDING_PER_SLOT = 5;
+
+//Tipizovana greška za tok verifikacije — nosi tačan HTTP status kod (404, 409, 410)
+class VerificationError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+/**
+ * [NOVO] Jedinstveni izvor istine za proveru validnosti verifikacionog tokena.
+ * Prihvata i standardni `prisma` klijent (za GET preview) i `Prisma.TransactionClient`
+ * (za atomsku POST potvrdu unutar transakcije), čime se eliminiše dupliranje koda i TOCTOU procep.
+ */
+
+async function resolveValidPendingRequest(
+  db: Pick<typeof prisma, 'reservationRequest'>,
+  token: string,
+  now: Date = new Date(),
+) {
+  const target = await db.reservationRequest.findFirst({
+    where: { emailToken: token },
+    include: { apartment: { select: { id: true, name: true, isDeleted: true } } },
+  });
+
+  if (!target) {
+    throw new VerificationError(404, 'Link nije pronađen ili je već iskorišćen.');
+  }
+  if (target.apartment.isDeleted) {
+    throw new VerificationError(404, 'Apartman više nije dostupan.');
+  }
+  if (target.status !== 'PENDING_EMAIL') {
+    throw new VerificationError(409, 'Zahtev je već potvrđen ili obrađen.');
+  }
+  if (target.expiresAt <= now) {
+    throw new VerificationError(410, 'Link za potvrdu je istekao (rok je 2 sata).');
+  }
+
+  return target;
+}
+
+/**
+ * GET /api/bookings/verify?token=...
+ * API-16: Read-only pregled zahteva pre potvrde — BEZ sporednih efekata.
+ * Ne menja stanje u bazi, ne troši token i ne šalje notifikacije (zaštita od email security skenera).
+ */
+export const getVerificationPreview = async (
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
-  const { token } = req.query;
-  const MAX_PENDING_PER_SLOT = 5;
+  const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+
   if (!token) {
-    res.status(400).send('<h1>Greška: Verifikacioni token nedostaje.</h1>');
+    res.status(400).json({ error: 'Verifikacioni token nedostaje.' });
     return;
   }
+
   try {
-    const targetRequest = await prisma.reservationRequest.findUnique({
-      where: { emailToken: String(token) },
-      include: { apartment: { select: { id: true, name: true } } },
+    const target = await resolveValidPendingRequest(prisma, token);
+
+    res.status(200).json({
+      apartmentName: target.apartment.name,
+      startDate: prismaDateToDateOnly(target.startDate),
+      endDate: prismaDateToDateOnly(target.endDate),
+      guest: target.guest,
     });
-    const nowUTC = new Date();
-    if (
-      !targetRequest ||
-      targetRequest.status !== 'PENDING_EMAIL' ||
-      targetRequest.expiresAt < nowUTC
-    ) {
-      res
-        .status(404)
-        .send('<h1>Verifikacija neuspešna: Link je nevažeći ili je istekao rok od 2 sata.</h1>');
+  } catch (error: unknown) {
+    if (error instanceof VerificationError) {
+      res.status(error.statusCode).json({ error: error.message });
       return;
     }
+    logger.error({ err: error }, '❌ getVerificationPreview exception caught');
+    next(error);
+  }
+};
 
-    const startYMD = prismaDateToDateOnly(targetRequest.startDate);
-    const endYMD = prismaDateToDateOnly(targetRequest.endDate);
+/**
+ * POST /api/bookings/verify
+ * API-16: Atomska verifikacija email tokena unutar jedne transakcije.
+ * Uslovni updateMany garantuje da samo jedan konkurentni zahtev dobija count === 1
+ * i pokreće slanje emaila administratoru.
+ */
+export const confirmReservationEmail = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  const { token } = req.body as { token: string };
+  const now = new Date();
+  const adminApprovalTimeout = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
-    const updatedRequest = await prisma.$transaction(
+  try {
+    const verified = await prisma.$transaction(
       async (tx) => {
+        // 1. Čitanje i validacija zahteva unutar transakcije (sprečava TOCTOU procep)
+        const target = await resolveValidPendingRequest(tx, token, now);
+
+        // 2. Zaključavanje apartmana uz obaveznu proveru da nije soft-deleted (API-07)
         const lockedApartments = await tx.$queryRaw<{ id: string }[]>`
-          SELECT id FROM "Apartment" 
-          WHERE id = ${targetRequest.apartmentId} AND "isDeleted" = false
+          SELECT id FROM "Apartment"
+          WHERE id = ${target.apartmentId} AND "isDeleted" = false
           FOR UPDATE
         `;
         if (lockedApartments.length === 0) {
-          throw new Error('APARTMENT_NOT_FOUND');
+          throw new VerificationError(404, 'Apartman više nije dostupan.');
         }
+
+        const startYMD = prismaDateToDateOnly(target.startDate);
+        const endYMD = prismaDateToDateOnly(target.endDate);
+
+        // 3. Provera zauzetosti termina pod zaključavanjem
         const isConflicting = await findConflictingBooking(
           tx,
-          targetRequest.apartmentId,
+          target.apartmentId,
           startYMD,
           endYMD,
         );
         if (isConflicting) {
-          throw new Error('Izabrani termin je u međuvremenu zauzet potvrđenom rezervacijom.');
+          throw new VerificationError(
+            409,
+            'Izabrani termin je u međuvremenu zauzet potvrđenom rezervacijom.',
+          );
         }
+
+        // 4. Provera limita liste čekanja za isti termin
         const currentPendingCount = await tx.reservationRequest.count({
           where: {
-            apartmentId: targetRequest.apartmentId,
+            apartmentId: target.apartmentId,
             status: 'PENDING_APPROVAL',
-            startDate: { lt: targetRequest.endDate },
-            endDate: { gt: targetRequest.startDate },
+            startDate: { lt: target.endDate },
+            endDate: { gt: target.startDate },
           },
         });
         if (currentPendingCount >= MAX_PENDING_PER_SLOT) {
-          throw new Error(
+          throw new VerificationError(
+            409,
             `Lista čekanja za ovaj termin je puna. Maksimalan broj zahteva na pregledu je ${MAX_PENDING_PER_SLOT}.`,
           );
         }
-        const adminApprovalTimeout = new Date(Date.now() + 24 * 60 * 60 * 1000);
-        return await tx.reservationRequest.update({
-          where: { id: targetRequest.id },
+
+        // 5. Atomski uslovni updateMany — prolazi isključivo ako je token i dalje isti,
+        //    status PENDING_EMAIL i rok važenja nije istekao (sprečava race condition)
+        const updated = await tx.reservationRequest.updateMany({
+          where: {
+            id: target.id,
+            emailToken: token,
+            status: 'PENDING_EMAIL',
+            expiresAt: { gt: now },
+          },
           data: {
             status: 'PENDING_APPROVAL',
             emailToken: null,
             expiresAt: adminApprovalTimeout,
           },
         });
+
+        if (updated.count !== 1) {
+          throw new VerificationError(409, 'Link je već iskorišćen ili je istekao.');
+        }
+
+        return {
+          id: target.id,
+          guest: target.guest,
+          email: target.email,
+          phone: target.phone ?? '',
+          startYMD,
+          endYMD,
+          apartment: {
+            id: target.apartment.id,
+            name: target.apartment.name,
+          },
+        };
       },
       { timeout: 5000 },
     );
+
+    // 6. Invalidacija keša i notifikacija adminu — izvršava se ISKLJUČIVO jednom (za count === 1)
     appCache.del(CACHE_KEYS.PENDING_REQUESTS);
     invalidateBookingCache();
+
     logger.info(
-      { requestId: updatedRequest.id },
-      '🚀 Zahtev uspešno potvrđen i prebačen u PENDING_APPROVAL',
+      { requestId: verified.id },
+      '🚀 Zahtev uspešno potvrđen (POST) i prebačen u PENDING_APPROVAL',
     );
+
     fireAndForget(
       sendNewRequestToAdmin({
-        id: targetRequest.id,
-        guest: targetRequest.guest,
-        email: targetRequest.email,
-        phone: targetRequest.phone || '',
-        startDate: startYMD,
-        endDate: endYMD,
-        apartment: targetRequest.apartment,
+        id: verified.id,
+        guest: verified.guest,
+        email: verified.email,
+        phone: verified.phone,
+        startDate: verified.startYMD,
+        endDate: verified.endYMD,
+        apartment: verified.apartment,
       }),
       {
         action: 'SEND_ADMIN_NEW_REQUEST_EMAIL',
-        requestId: targetRequest.id,
+        requestId: verified.id,
       },
     );
-    res.status(200).send(`
-      <div style="font-family: sans-serif; text-align: center; padding: 50px; background-color: #f9fafb; min-height: 100vh;">
-        <div style="max-width: 500px; margin: 0 auto; background: white; padding: 40px; border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05);">
-          <h1 style="color: #10b981; margin-bottom: 10px;">Email uspešno verifikovan! 🎉</h1>
-          <p style="color: #4b5563; font-size: 16px; line-height: 1.5;">Vaš zahtev je potvrđen i prosleđen administraciji na pregled.</p>
-        </div>
-      </div>
-    `);
+
+    res.status(200).json({
+      message: 'Vaša email adresa je potvrđena i zahtev je prosleđen administraciji na pregled.',
+      request: {
+        id: verified.id,
+        apartmentName: verified.apartment.name,
+        startDate: verified.startYMD,
+        endDate: verified.endYMD,
+      },
+    });
   } catch (error: unknown) {
-    logger.error({ err: error }, '❌ verifyReservationEmail exception caught');
-    if (error instanceof Error && error.message === 'APARTMENT_NOT_FOUND') {
-      res.status(404).send(`
-        <div style="font-family: sans-serif; text-align: center; margin-top: 50px;">
-          <h1 style="color: #ef4444;">Apartman više nije dostupan</h1>
-          <p style="color: #4b5563;">Traženi apartman je uklonjen iz ponude.</p>
-          <a href="${env.FRONTEND_URL}" style="color: #2563eb; text-decoration: underline;">Nazad na kalendar</a>
-        </div>
-      `);
+    if (error instanceof VerificationError) {
+      res.status(error.statusCode).json({ error: error.message });
       return;
     }
-    const isBookingConflict =
-      error instanceof Error &&
-      (error.message.includes('zauzet') ||
-        error.message.includes('puna') ||
-        error.message.includes('Overlap'));
-    if (isBookingConflict) {
-      res.status(409).send(`
-        <div style="font-family: sans-serif; text-align: center; margin-top: 50px;">
-          <h1 style="color: #ef4444;">Zahtev odbijen</h1>
-          <p style="color: #4b5563;">Izabrani termin je u međuvremenu zauzet. Molimo Vas izaberite drugi datum.</p>
-          <a href="${env.FRONTEND_URL}" style="color: #2563eb; text-decoration: underline;">Nazad na kalendar</a>
-        </div>
-      `);
-      return;
-    }
+    logger.error({ err: error }, '❌ confirmReservationEmail exception caught');
     next(error);
   }
 };
-
 export const createBookingRequest = async (
   req: Request,
   res: Response,

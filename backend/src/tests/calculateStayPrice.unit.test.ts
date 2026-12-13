@@ -173,7 +173,7 @@ describe('calculateStayPrice — DST sigurnost', () => {
   });
 
   it('U12 — Boravak koji prolazi kroz DST promenu (oktobar) vraća tačan broj noći', () => {
-    const rates = [makeRate('2027-10-01', '2027-10-31', 75, 2)];
+    const rates = [makeRate('2027-10-01', '2027-11-01', 75, 2)];
     const start = parseYMDString('2027-10-29');
     const result = calculateStayPrice(rates, start, 3, 2);
     expect(result).toBe(225); // 3 × 75
@@ -191,13 +191,11 @@ describe('calculateStayPrice — granične vrednosti', () => {
     const result = calculateStayPrice(rates, start, 90, 2);
     expect(result).toBe(4500); // 90 × 50
   });
-
-  it('U14 — Cena 0.01€ po noći — bez floating point greške na 30 noći', () => {
-    // [IZMENA] Poluotvoreni interval [06-01, 07-01) pokriva svih 30 dana juna
+  it('U14 — Cena 0.01€ po noći — egzaktan rezultat 0.3€ bez IEEE-754 greške na 30 noći', () => {
     const rates = [makeRate('2027-06-01', '2027-07-01', 0.01, 2)];
     const start = parseYMDString('2027-06-01');
     const result = calculateStayPrice(rates, start, 30, 2);
-    expect(result).toBeCloseTo(0.3, 10);
+    expect(result).toBe(0.3);
   });
 
   it('U15 — Sezonska stopa čija granica pada tačno na dan check-out — ne računa se', () => {

@@ -2,7 +2,7 @@ import { ApartmentRateData } from './index';
 import { addDaysYMD, YMDString } from './dates';
 
 export interface CalculatePriceArgs {
-  rates: ApartmentRateData[]; // Koristi se isključivo tvoj postojeći bazni interface
+  rates: ApartmentRateData[];
   startDateInput: YMDString;
   totalNights: number;
   bookingCapacity: number;
@@ -10,7 +10,23 @@ export interface CalculatePriceArgs {
 }
 
 /**
- * Jedinstveni algoritam za kalkulaciju cene smeštaja bez ikakvih dodatnih interface-a.
+ * Pretvara decimalni iznos u evrima (npr. 19.99) u celobrojne cente (1999)
+ * bez IEEE-754 floating-point grešaka.
+ */
+export function eurosToCents(amount: number | string): number {
+  const parsed = typeof amount === 'string' ? Number(amount) : amount;
+  if (!Number.isFinite(parsed)) {
+    throw new Error(`Nevalidan novčani iznos: ${String(amount)}`);
+  }
+  return Math.round(parsed * 100);
+}
+
+export function centsToEuros(cents: number): number {
+  return Math.round(cents) / 100;
+}
+
+/**
+ * Jedinstveni algoritam za kalkulaciju cene smeštaja u celobrojnim centima (API-20).
  */
 export function calculateStayPriceShared({
   rates,
@@ -22,34 +38,23 @@ export function calculateStayPriceShared({
   | number
   | {
       totalPrice: number;
+      totalPriceCents: number;
       averagePricePerNight: number;
-      breakdown: { dateStr: YMDString; price: number }[];
+      breakdown: { dateStr: YMDString; price: number; priceCents: number }[];
     } {
-  let totalPrice = 0;
-  const breakdown: { dateStr: YMDString; price: number }[] = [];
+  let totalCents = 0;
+  const breakdown: { dateStr: YMDString; price: number; priceCents: number }[] = [];
 
-  // ═════════════════════════════════════════════════════════════════════════
-  // ✅ KORAK 1: PRE-FILTER & PRE-PARSE (Izvršava se SAMO JEDNOM)
-  // ═════════════════════════════════════════════════════════════════════════
-  // 1. Filtriramo samo one stope koje odgovaraju traženom kapacitetu.
-  // 2. Parsiramo datume u timestamp (broj milisekundi) unapred.
-  // Ovo eliminiše hiljade ponovljenih poziva parseUTCDate unutar petlje.
   const parsedRates = rates
     .filter((r) => Number(r.capacity) === Number(bookingCapacity))
     .map((r) => ({
-      price: Number(r.price),
+      priceCents: eurosToCents(r.price),
       start: r.startDate,
       end: r.endDate,
     }));
 
-  const baseStartYMD = startDateInput;
-
-  // ═════════════════════════════════════════════════════════════════════════
-  // ✅ KORAK 2: BRZA ITERACIJA KROZ NOĆI
-  // ═════════════════════════════════════════════════════════════════════════
-
   for (let i = 0; i < totalNights; i++) {
-    const currentNightYMD = addDaysYMD(baseStartYMD, i);
+    const currentNightYMD = addDaysYMD(startDateInput, i);
 
     const matchingRate = parsedRates.find(
       (r) => currentNightYMD >= r.start && currentNightYMD < r.end,
@@ -60,26 +65,25 @@ export function calculateStayPriceShared({
         `PRICING_FAILED: Nedostaje cena za datum [${currentNightYMD}] i kapacitet [${bookingCapacity}].`,
       );
     }
-    const priceForNight = Number(matchingRate.price);
-    totalPrice += Number(matchingRate.price);
+
+    totalCents += matchingRate.priceCents;
 
     if (returnBreakdown) {
       breakdown.push({
         dateStr: currentNightYMD,
-        price: priceForNight,
+        price: centsToEuros(matchingRate.priceCents),
+        priceCents: matchingRate.priceCents,
       });
     }
   }
 
-  // ═════════════════════════════════════════════════════════════════════════
-  // ✅ KORAK 3: POVRATAK REZULTATA
-  // ═════════════════════════════════════════════════════════════════════════
+  const totalPrice = centsToEuros(totalCents);
 
-  // 🎯 USLOVNI POVRAT: Ako front traži breakdown, vraćamo puni objekat, inače samo broj za bazu
   if (returnBreakdown) {
     return {
       totalPrice,
-      averagePricePerNight: totalNights > 0 ? totalPrice / totalNights : 0,
+      totalPriceCents: totalCents,
+      averagePricePerNight: totalNights > 0 ? Math.round(totalCents / totalNights) / 100 : 0,
       breakdown,
     };
   }

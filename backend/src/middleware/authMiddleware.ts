@@ -61,7 +61,7 @@ async function resolveSessionFromToken(
       role: dbUser.role as 'ADMIN' | 'VIEWER',
     };
 
-    appCache.set(cacheKey, session, 300);
+    appCache.set(cacheKey, session, 30);
   }
 
   return session;

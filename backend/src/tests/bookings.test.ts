@@ -1,34 +1,33 @@
 // backend/src/tests/bookings.test.ts
-// POPRAVKE: BUG-06 (dodat email u testove), novi testovi za ReservationRequest flow
-
-import { describe, it, expect, beforeAll, afterAll } from '@jest/globals';
+import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
 import { createGracefulShutdown } from '../server';
 
-// 1. MOCK AUTH MIDDLEWARE
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
     req.user = { userId: 'test-admin-id', role: 'ADMIN' };
     next();
   },
-  requireAdmin: (_req: any, _res: any, next: any) => {
-    next();
-  },
+  requireAdmin: (_req: any, _res: any, next: any) => next(),
   optionalAuth: (req: any, _res: any, next: any) => {
     req.user = { userId: 'test-admin-id', role: 'ADMIN' };
     next();
   },
 }));
 
-// 2. MOCK EMAIL SERVICE — ne šalji stvarne emailove u testovima
 jest.mock('../utils/emailService', () => ({
-  sendBookingConfirmation: jest.fn().mockResolvedValue(undefined),
-  sendBookingCancellation: jest.fn().mockResolvedValue(undefined),
-  sendBookingModification: jest.fn().mockResolvedValue(undefined),
-  sendNewRequestToAdmin: jest.fn().mockResolvedValue(undefined),
-  sendRequestReceivedToGuest: jest.fn().mockResolvedValue(undefined),
-  sendRequestRejectedToGuest: jest.fn().mockResolvedValue(undefined),
+  sendBookingConfirmation: jest.fn(async () => {}),
+  sendBookingCancellation: jest.fn(async () => {}),
+  sendBookingModification: jest.fn(async () => {}),
+  sendNewRequestToAdmin: jest.fn(async () => {}),
+  sendRequestReceivedToGuest: jest.fn(async () => {}),
+  sendRequestRejectedToGuest: jest.fn(async () => {}),
+}));
+
+jest.mock('../cron/backupCreation', () => ({
+  runCombinedBackup: jest.fn(async () => {}),
+  initializeBackupDirectory: jest.fn(async () => {}),
 }));
 
 import bookingsRouter from '../routes/bookingsRoutes';
@@ -36,6 +35,7 @@ import apartmentsRouter from '../routes/apartmentsRoutes';
 import { prisma } from '../config/prisma';
 import {
   sendBookingConfirmation,
+  sendBookingCancellation,
   sendNewRequestToAdmin,
   sendRequestReceivedToGuest,
   sendRequestRejectedToGuest,
@@ -46,15 +46,12 @@ app.use(express.json());
 app.use('/api/bookings', bookingsRouter);
 app.use('/api/apartments', apartmentsRouter);
 
-// ─────────────────────────────────────────────────────────────────────────────
-// SETUP
-// ─────────────────────────────────────────────────────────────────────────────
-
 let testApartmentId: string;
 
 beforeAll(async () => {
   await prisma.reservationRequest.deleteMany({});
   await prisma.booking.deleteMany({});
+  await prisma.apartmentRate.deleteMany({});
   await prisma.apartment.deleteMany({});
 
   const apartment = await prisma.apartment.create({
@@ -64,11 +61,23 @@ beforeAll(async () => {
     },
   });
   testApartmentId = apartment.id;
+
+  // Cenovnik potreban za kalkulaciju cene pri kreiranju rezervacija
+  await prisma.apartmentRate.create({
+    data: {
+      apartmentId: testApartmentId,
+      startDate: new Date('2027-01-01T00:00:00.000Z'),
+      endDate: new Date('2027-12-31T23:59:59.999Z'),
+      price: 100,
+      capacity: 2,
+    },
+  });
 });
 
 afterAll(async () => {
   await prisma.reservationRequest.deleteMany({});
   await prisma.booking.deleteMany({});
+  await prisma.apartmentRate.deleteMany({});
   await prisma.apartment.deleteMany({});
   await prisma.$disconnect();
 });
@@ -78,14 +87,14 @@ afterAll(async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('📅 Direktno kreiranje rezervacija (Admin)', () => {
-  // [BUG-06 POPRAVKA] Test sada sadrži email polje
   it('T01 — Odbija rezervaciju ako su datumi u pogrešnom redosledu', async () => {
     const res = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Nikola Tesla',
-      email: 'tesla@example.com', // ← BUG-06 popravka: dodato obavezno polje
-      startDate: '2026-07-10T00:00:00.000Z',
-      endDate: '2026-07-05T00:00:00.000Z', // ← end < start = greška
+      email: 'tesla@example.com',
+      startDate: '2027-07-10',
+      endDate: '2027-07-05',
+      capacity: 2,
     });
 
     expect(res.status).toBe(400);
@@ -96,37 +105,38 @@ describe('📅 Direktno kreiranje rezervacija (Admin)', () => {
     const res = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Petar Petrović',
-      // email namerno izostavljen
-      startDate: '2026-07-01T00:00:00.000Z',
-      endDate: '2026-07-05T00:00:00.000Z',
+      startDate: '2027-07-01',
+      endDate: '2027-07-05',
+      capacity: 2,
     });
 
     expect(res.status).toBe(400);
-    // Ovaj test proverava TAČAN razlog odbijanja (nedostaje email)
   });
 
-  // [BUG-06 POPRAVKA] Dodat email u oba payload-a
   it('T03 — Kreira rezervaciju i odbija preklapajuću rezervaciju', async () => {
+    const confirmSpy = (sendBookingConfirmation as jest.Mock).mockImplementation(async () => {});
+    confirmSpy.mockClear();
+
     const firstRes = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Marko Marković',
-      email: 'marko@example.com', // ← BUG-06 popravka
-      startDate: '2026-09-01T00:00:00.000Z',
-      endDate: '2026-09-05T00:00:00.000Z',
+      email: 'marko@example.com',
+      startDate: '2027-09-01',
+      endDate: '2027-09-05',
+      capacity: 2,
     });
 
     expect(firstRes.status).toBe(201);
     expect(firstRes.body.booking).toBeDefined();
-
-    // Email potvrde treba biti pozvan
-    expect(sendBookingConfirmation).toHaveBeenCalledTimes(1);
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
 
     const duplicateRes = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Petar Petrović',
-      email: 'petar@example.com', // ← BUG-06 popravka
-      startDate: '2026-09-03T00:00:00.000Z',
-      endDate: '2026-09-07T00:00:00.000Z',
+      email: 'petar@example.com',
+      startDate: '2027-09-03',
+      endDate: '2027-09-07',
+      capacity: 2,
     });
 
     expect(duplicateRes.status).toBe(409);
@@ -138,16 +148,18 @@ describe('📅 Direktno kreiranje rezervacija (Admin)', () => {
       apartmentId: testApartmentId,
       guest: 'Kupac A',
       email: 'a@example.com',
-      startDate: '2026-10-15T00:00:00.000Z',
-      endDate: '2026-10-20T00:00:00.000Z',
+      startDate: '2027-10-15',
+      endDate: '2027-10-20',
+      capacity: 2,
     };
 
     const payload2 = {
       apartmentId: testApartmentId,
       guest: 'Kupac B',
       email: 'b@example.com',
-      startDate: '2026-10-15T00:00:00.000Z',
-      endDate: '2026-10-20T00:00:00.000Z',
+      startDate: '2027-10-15',
+      endDate: '2027-10-20',
+      capacity: 2,
     };
 
     const [res1, res2] = await Promise.all([
@@ -162,7 +174,7 @@ describe('📅 Direktno kreiranje rezervacija (Admin)', () => {
     const databaseCount = await prisma.booking.count({
       where: {
         apartmentId: testApartmentId,
-        startDate: new Date('2026-10-15T00:00:00.000Z'),
+        startDate: new Date('2027-10-15T00:00:00.000Z'),
         status: 'CONFIRMED',
       },
     });
@@ -174,8 +186,9 @@ describe('📅 Direktno kreiranje rezervacija (Admin)', () => {
       apartmentId: testApartmentId,
       guest: 'Dugi Gost',
       email: 'dugi@example.com',
-      startDate: '2026-11-01T00:00:00.000Z',
-      endDate: '2027-03-01T00:00:00.000Z', // > 90 dana
+      startDate: '2027-08-01',
+      endDate: '2027-11-15',
+      capacity: 2,
     });
 
     expect(res.status).toBe(400);
@@ -189,42 +202,57 @@ describe('📅 Direktno kreiranje rezervacija (Admin)', () => {
 describe('📬 Zahtevi gostiju (ReservationRequest)', () => {
   let createdRequestId: string;
 
-  it('T06 — Gost može poslati zahtev za slobodan termin', async () => {
+  it('T06 — Gost šalje zahtev (PENDING_EMAIL), zatim potvrđuje preko POST /verify (PENDING_APPROVAL)', async () => {
+    const guestMailSpy = (sendRequestReceivedToGuest as jest.Mock).mockImplementation(
+      async () => {},
+    );
+    const adminMailSpy = (sendNewRequestToAdmin as jest.Mock).mockImplementation(async () => {});
+    guestMailSpy.mockClear();
+    adminMailSpy.mockClear();
+
     const res = await request(app).post('/api/bookings/requests').send({
       apartmentId: testApartmentId,
       guest: 'Ana Anić',
       email: 'ana@example.com',
       phone: '+381601234567',
-      startDate: '2026-12-01T00:00:00.000Z',
-      endDate: '2026-12-05T00:00:00.000Z',
+      startDate: '2027-12-01',
+      endDate: '2027-12-05',
+      capacity: 2,
     });
 
     expect(res.status).toBe(201);
     expect(res.body.requestId).toBeDefined();
     createdRequestId = res.body.requestId;
+    expect(guestMailSpy).toHaveBeenCalledTimes(1);
 
-    // [BUG-01 POPRAVKA] Oba emaila trebaju biti pozvana
-    expect(sendNewRequestToAdmin).toHaveBeenCalledTimes(1);
-    expect(sendRequestReceivedToGuest).toHaveBeenCalledTimes(1);
+    // Čitamo generisani token i potvrđujemo ga preko atomskog POST /api/bookings/verify
+    const dbReq = await prisma.reservationRequest.findUnique({ where: { id: createdRequestId } });
+    expect(dbReq?.emailToken).toBeTruthy();
+
+    const verifyRes = await request(app)
+      .post('/api/bookings/verify')
+      .send({ token: dbReq!.emailToken });
+    expect(verifyRes.status).toBe(200);
+    expect(adminMailSpy).toHaveBeenCalledTimes(1);
   });
 
   it('T07 — Gost ne može poslati zahtev za zauzet termin (potvrđena rezervacija)', async () => {
-    // Prvo kreiramo potvrđenu rezervaciju
     await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Zauzet Gost',
       email: 'zauzet@example.com',
-      startDate: '2026-12-10T00:00:00.000Z',
-      endDate: '2026-12-15T00:00:00.000Z',
+      startDate: '2027-12-10',
+      endDate: '2027-12-15',
+      capacity: 2,
     });
 
-    // Sada gost pokušava zahtev za isti termin
     const res = await request(app).post('/api/bookings/requests').send({
       apartmentId: testApartmentId,
       guest: 'Novi Gost',
       email: 'novi@example.com',
-      startDate: '2026-12-12T00:00:00.000Z',
-      endDate: '2026-12-17T00:00:00.000Z',
+      startDate: '2027-12-12',
+      endDate: '2027-12-17',
+      capacity: 2,
     });
 
     expect(res.status).toBe(409);
@@ -236,7 +264,6 @@ describe('📬 Zahtevi gostiju (ReservationRequest)', () => {
 
     expect(res.status).toBe(200);
     expect(Array.isArray(res.body)).toBe(true);
-    // Ana Anić zahtev iz T06 treba biti tu
     expect(res.body.length).toBeGreaterThanOrEqual(1);
     expect(res.body[0]).toHaveProperty('guest');
     expect(res.body[0]).toHaveProperty('apartment');
@@ -251,13 +278,11 @@ describe('📬 Zahtevi gostiju (ReservationRequest)', () => {
     expect(res.body.booking).toBeDefined();
     expect(res.body.booking.status).toBe('CONFIRMED');
 
-    // Provera u bazi
     const booking = await prisma.booking.findFirst({
       where: { guest: 'Ana Anić', status: 'CONFIRMED' },
     });
     expect(booking).not.toBeNull();
 
-    // Originalni zahtev treba biti uklonjen iz pending
     const stillPending = await prisma.reservationRequest.findUnique({
       where: { id: createdRequestId },
     });
@@ -274,26 +299,33 @@ describe('📬 Zahtevi gostiju (ReservationRequest)', () => {
   });
 
   it('T11 — Admin može odbiti zahtev i gost dobija email', async () => {
-    // Kreirati novi zahtev za odbijanje
-    const newReq = await request(app).post('/api/bookings/requests').send({
-      apartmentId: testApartmentId,
-      guest: 'Gost Za Odbijanje',
-      email: 'odbijen@example.com',
-      startDate: '2027-01-05T00:00:00.000Z',
-      endDate: '2027-01-10T00:00:00.000Z',
-    });
-    const requestIdToReject = newReq.body.requestId;
+    const rejectMailSpy = (sendRequestRejectedToGuest as jest.Mock).mockImplementation(
+      async () => {},
+    );
+    rejectMailSpy.mockClear();
 
-    const res = await request(app).patch(`/api/bookings/requests/${requestIdToReject}/reject`);
+    const pendingReq = await prisma.reservationRequest.create({
+      data: {
+        apartmentId: testApartmentId,
+        guest: 'Gost Za Odbijanje',
+        email: 'odbijen@example.com',
+        phone: '',
+        startDate: new Date('2027-11-05T00:00:00.000Z'),
+        endDate: new Date('2027-11-10T00:00:00.000Z'),
+        capacity: 2,
+        status: 'PENDING_APPROVAL',
+        emailToken: null,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      },
+    });
+
+    const res = await request(app).patch(`/api/bookings/requests/${pendingReq.id}/reject`);
 
     expect(res.status).toBe(200);
+    expect(rejectMailSpy).toHaveBeenCalledTimes(1);
 
-    // [BUG-03 POPRAVKA] Email odbijanja treba biti poslat
-    expect(sendRequestRejectedToGuest).toHaveBeenCalled();
-
-    // Status u bazi treba biti REJECTED
     const rejected = await prisma.reservationRequest.findUnique({
-      where: { id: requestIdToReject },
+      where: { id: pendingReq.id },
     });
     expect(rejected?.status).toBe('REJECTED');
   });
@@ -309,8 +341,9 @@ describe('🔒 Validacija i edge cases', () => {
       apartmentId: 'nepostojeci-id-xyz',
       guest: 'Test Gost',
       email: 'test@example.com',
-      startDate: '2027-02-01T00:00:00.000Z',
-      endDate: '2027-02-05T00:00:00.000Z',
+      startDate: '2027-02-01',
+      endDate: '2027-02-05',
+      capacity: 2,
     });
 
     expect(res.status).toBe(404);
@@ -321,8 +354,9 @@ describe('🔒 Validacija i edge cases', () => {
       apartmentId: testApartmentId,
       guest: 'Gost Za Brisanje',
       email: 'brisanje@example.com',
-      startDate: '2027-03-01T00:00:00.000Z',
-      endDate: '2027-03-05T00:00:00.000Z',
+      startDate: '2027-03-01',
+      endDate: '2027-03-05',
+      capacity: 2,
     });
 
     const bookingId = createRes.body.booking.id;
@@ -330,34 +364,40 @@ describe('🔒 Validacija i edge cases', () => {
     const deleteRes = await request(app).delete(`/api/bookings/${bookingId}`);
     expect(deleteRes.status).toBe(200);
 
-    // Nakon brisanja, isti termin treba biti slobodan
     const newBookingRes = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Novi Na Istom Terminu',
       email: 'novi2@example.com',
-      startDate: '2027-03-01T00:00:00.000Z',
-      endDate: '2027-03-05T00:00:00.000Z',
+      startDate: '2027-03-01',
+      endDate: '2027-03-05',
+      capacity: 2,
     });
 
     expect(newBookingRes.status).toBe(201);
   });
 
-  it('T14 — Odbija dupli soft delete', async () => {
+  it('T14 — Idempotentni soft delete: ponovljeni DELETE vraća 200 bez duplog slanja mejla (API-13)', async () => {
+    const cancelMailSpy = (sendBookingCancellation as jest.Mock).mockImplementation(async () => {});
+    cancelMailSpy.mockClear();
+
     const createRes = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
       guest: 'Dupli Delete Gost',
       email: 'dupli@example.com',
-      startDate: '2027-04-01T00:00:00.000Z',
-      endDate: '2027-04-03T00:00:00.000Z',
+      startDate: '2027-04-01',
+      endDate: '2027-04-03',
+      capacity: 2,
     });
 
     const bookingId = createRes.body.booking.id;
 
-    await request(app).delete(`/api/bookings/${bookingId}`);
-    const secondDelete = await request(app).delete(`/api/bookings/${bookingId}`);
+    const firstDelete = await request(app).delete(`/api/bookings/${bookingId}`);
+    expect(firstDelete.status).toBe(200);
+    expect(cancelMailSpy).toHaveBeenCalledTimes(1);
 
-    expect(secondDelete.status).toBe(400);
-    expect(secondDelete.body.error).toContain('već ranije otkazana');
+    const secondDelete = await request(app).delete(`/api/bookings/${bookingId}`);
+    expect(secondDelete.status).toBe(200);
+    expect(cancelMailSpy).toHaveBeenCalledTimes(1);
   });
 
   it('T15 — Gost ne može poslati zahtev sa neispravnim emailom', async () => {
@@ -365,8 +405,9 @@ describe('🔒 Validacija i edge cases', () => {
       apartmentId: testApartmentId,
       guest: 'Test Gost',
       email: 'ovo-nije-email',
-      startDate: '2027-05-01T00:00:00.000Z',
-      endDate: '2027-05-05T00:00:00.000Z',
+      startDate: '2027-05-01',
+      endDate: '2027-05-05',
+      capacity: 2,
     });
 
     expect(res.status).toBe(400);
@@ -429,10 +470,9 @@ describe('🛑 Graceful Shutdown (DEP-06)', () => {
     expect(mockExit).toHaveBeenCalledWith(1);
   });
 });
-// [NOVO] Integracioni test za PostgreSQL EXCLUDE constraint (kod 23P01)
+
 describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () => {
   beforeAll(async () => {
-    // Osiguravamo da test baza (koju priprema prisma db push) ima iste GiST constraint-e kao migracija
     await prisma.$executeRawUnsafe(`CREATE EXTENSION IF NOT EXISTS btree_gist;`);
 
     await prisma.$executeRawUnsafe(`
@@ -471,7 +511,6 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
   });
 
   it('T18 — Direktno bacanje PostgreSQL greške 23P01 pri upisu preklapajuće CONFIRMED rezervacije', async () => {
-    // 1. Upisujemo prvu potvrđenu rezervaciju direktno kroz Prisma (zaobilazeći aplikacioni lock)
     await prisma.booking.create({
       data: {
         apartmentId: testApartmentId,
@@ -485,7 +524,6 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
       },
     });
 
-    // 2. Pokušavamo direktan upis preklapajuće rezervacije [2027-06-12, 2027-06-18)
     let caughtError: unknown;
     try {
       await prisma.booking.create({
@@ -505,7 +543,6 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
     }
 
     expect(caughtError).toBeDefined();
-    // Proveravamo da li greška ili njen uzrok (driver adapter) sadrži PostgreSQL kod 23P01
     const serializedError = JSON.stringify(
       caughtError,
       Object.getOwnPropertyNames(caughtError as object),
@@ -514,7 +551,6 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
   });
 
   it('T19 — Dozvoljava susednu rezervaciju (check-out = check-in) i otkazanu (CANCELLED) rezervaciju', async () => {
-    // Susedni termin [2027-06-15, 2027-06-20) — počinje tačno na dan odjave prethodne (poluotvoreni interval '[)')
     const adjacentBooking = await prisma.booking.create({
       data: {
         apartmentId: testApartmentId,
@@ -529,7 +565,6 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
     });
     expect(adjacentBooking.id).toBeDefined();
 
-    // Preklapajući termin [2027-06-11, 2027-06-14) sa statusom CANCELLED mora proći zbog WHERE ("status" = 'CONFIRMED')
     const cancelledBooking = await prisma.booking.create({
       data: {
         apartmentId: testApartmentId,
@@ -552,7 +587,7 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
         startDate: new Date('2027-07-01T00:00:00.000Z'),
         endDate: new Date('2027-08-01T00:00:00.000Z'),
         price: 120,
-        capacity: 2,
+        capacity: 4,
       },
     });
 
@@ -564,7 +599,7 @@ describe('🛡️ Baza podataka — PostgreSQL EXCLUDE constraint (23P01)', () =
           startDate: new Date('2027-07-15T00:00:00.000Z'),
           endDate: new Date('2027-08-15T00:00:00.000Z'),
           price: 150,
-          capacity: 2,
+          capacity: 4,
         },
       });
     } catch (err) {

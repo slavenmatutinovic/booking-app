@@ -10,7 +10,7 @@ import {
   dateOnlyToPrismaDate,
   prismaDateToDateOnly,
 } from '../../../backend/src/config/persistance/dateAdapter';
-import { findConflictingBooking } from '../utils/bookingConflict';
+import { findConflictingBooking, calculateStayPriceDecimal } from '../utils/bookingConflict';
 import { calculateStayPriceShared } from '../../../shared/pricing';
 import { toBookingDto } from '../mappers/booking.mapper';
 
@@ -117,21 +117,13 @@ export const createBooking = async (
 
         // IZMENJENO (PL-05): DST-imuno računanje noćenja
         const totalNights = nightsBetween(bookingData.startYMD, bookingData.endYMD);
-        const normalizedRates = rates.map((r) => ({
-          id: r.id,
-          apartmentId: r.apartmentId,
-          startDate: prismaDateToDateOnly(r.startDate),
-          endDate: prismaDateToDateOnly(r.endDate),
-          price: Number(r.price),
-          capacity: r.capacity,
-        }));
 
-        const serverCalculatedTotalPrice = calculateStayPriceShared({
-          rates: normalizedRates,
-          startDateInput: bookingData.startYMD,
+        const serverCalculatedTotalPrice = calculateStayPriceDecimal(
+          rates,
+          bookingData.startYMD,
           totalNights,
-          bookingCapacity: bookingData.capacity,
-        }) as number;
+          bookingData.capacity,
+        );
 
         const newBooking = await tx.booking.create({
           data: {

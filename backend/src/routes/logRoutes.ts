@@ -25,7 +25,7 @@ const checkPayloadSize = (req: Request, res: Response, next: NextFunction): void
 
 // 🛡️ Rate limiter specifičan za logove sa frontend-a
 router.post(
-  '/logs',
+  '/',
   checkPayloadSize,
   validateBody(frontendLogSchema),
   (req: Request, res: Response): void => {

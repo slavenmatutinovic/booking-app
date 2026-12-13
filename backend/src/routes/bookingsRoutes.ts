@@ -61,11 +61,13 @@ import { getBookings } from '../controllers/getBookings.controller';
 import { createBooking } from '../controllers/createBooking.controller';
 import {
   mutationRateLimiter,
+  publicVerificationRateLimiter,
   standaloneRequestsLimiter,
 } from '../middleware/rateLimiterMiddleware';
 import {
+  getVerificationPreview,
+  confirmReservationEmail,
   createBookingRequest,
-  verifyReservationEmail,
 } from '../controllers/guestRequests.controller';
 import {
   getPendingRequestsCount,
@@ -75,7 +77,11 @@ import {
 
 import { optionalAuth, requireAuth, requireAdmin } from '../middleware/authMiddleware';
 import { validateBody } from '../middleware/validateMiddleware';
-import { createGuestRequestSchema, updateBookingSchema } from '../../../shared/validators';
+import {
+  updateBookingSchema,
+  verifyTokenSchema,
+  createGuestRequestSchema,
+} from '../../../shared/validators';
 import { validateConditionalCreate } from '../validators/booking.validator';
 
 const router = Router();
@@ -102,9 +108,16 @@ const router = Router();
 router.get('/', optionalAuth, getBookings);
 
 // Public verification callback link clicks
-router.get('/verify', verifyReservationEmail);
+router.get('/verify', publicVerificationRateLimiter, getVerificationPreview);
 
 // Ova ruta je 100% javna — omogućava neulogovanim gostima da pošalju zahtev
+
+router.post(
+  '/verify',
+  publicVerificationRateLimiter,
+  validateBody(verifyTokenSchema),
+  confirmReservationEmail,
+);
 
 router.post(
   '/requests',
