@@ -10,12 +10,10 @@ const router = Router();
  * 🛡️ Brzi middleware za proveru veličine sirovog payload-a.
  * Izvršava se trenutno i štiti CPU od teških Zod parsiranja.
  */
-const checkPayloadSize = (req: Request, res: Response, next: NextFunction): void => {
-  // Proveravamo veličinu Content-Length zaglavlja ili stringifikovanog tela
-  const contentLength = req.headers['content-length'];
-  const size = contentLength ? parseInt(contentLength, 10) : JSON.stringify(req.body).length;
 
-  if (size > 2048) {
+const checkPayloadSize = (req: Request, res: Response, next: NextFunction): void => {
+  const rawSize = Buffer.byteLength(JSON.stringify(req.body ?? {}), 'utf8');
+  if (rawSize > 2048) {
     const errorResponse: ApiError = { error: 'Log poruka je predugačka.' };
     res.status(413).json(errorResponse);
     return;
@@ -32,10 +30,20 @@ router.post(
     // Pošto je validateBody uspešno prošao, podaci su 100% provereni i tipizirani unutar req.body
     const { level, message, errorDetails, url } = req.body;
 
+    let safeCleanUrl = 'Nije prosleđen URL';
+    if (url) {
+      try {
+        const parsed = new URL(url);
+        safeCleanUrl = `${parsed.origin}${parsed.pathname}`;
+      } catch {
+        safeCleanUrl = 'Nevalidan URL';
+      }
+    }
+
     // Strukturirani objekat koji šaljemo Pinu
     const logPayload = {
       frontend: true, // Zastavica da znamo da je log stigao sa klijenta
-      url: url ?? 'Nije prosleđen URL',
+      url: safeCleanUrl,
       details: typeof errorDetails === 'object' && errorDetails !== null ? errorDetails : {},
     };
 

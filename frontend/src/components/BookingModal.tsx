@@ -97,11 +97,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   // React će presresti ovo i izvršiti samo jedan jedini optimizirani re-render,
   // čime trajno uništavamo "cascading renders" runtime upozorenje.
   // =============================================================================
-  if (selData?.aptId !== lastAptIdRef.current) {
-    // Bilježimo novi ID apartmana u ref povijest kako se ovaj blok ne bi vrtio u beskonačnoj petlji
-    lastAptIdRef.current = selData?.aptId ?? null;
-
-    // Sinkroniziramo kapacitet na prvu dostupnu opciju trenutnog apartmana iz SQL baze
+  const currentAptId = selData?.aptId ?? null;
+  if (currentAptId !== lastAptIdRef.current) {
+    lastAptIdRef.current = currentAptId;
     const nextDefaultOption = availableCapacities[0] ?? 2;
     setLocalCapacity(nextDefaultOption);
   }

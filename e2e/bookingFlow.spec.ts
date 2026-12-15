@@ -7,8 +7,14 @@ import { env } from '../backend/src/config/env';
 import { addDaysYMD, todayYMD } from '../shared/dates';
 import { dateOnlyToPrismaDate } from '../backend/src/config/persistance/dateAdapter';
 
-const ADMIN_EMAIL = 'admin@booking.local';
-const ADMIN_PASSWORD = env.ADMIN_SEED_PASSWORD || 'admin1234';
+const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL || 'admin@booking.local';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || env.ADMIN_SEED_PASSWORD;
+
+if (!ADMIN_PASSWORD) {
+  throw new Error(
+    'SEC-16: Nedostaje E2E_ADMIN_PASSWORD ili ADMIN_SEED_PASSWORD u test/CI okruženju.',
+  );
+}
 
 const TEST_GUEST = {
   name: 'Petar E2E Petrović',

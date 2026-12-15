@@ -262,7 +262,10 @@ export const createApartment = async (
   res: Response,
   next: NextFunction,
 ): Promise<void> => {
-  logger.debug({ body: req.body, userId: req.user?.userId }, '🏠 POST /api/apartments');
+  logger.debug(
+    { hasName: Boolean(req.body?.name), userId: req.user?.userId },
+    '🏠 POST /api/apartments',
+  );
 
   const parseResult = createApartmentSchema.safeParse(req.body);
   if (!parseResult.success) {
@@ -315,7 +318,7 @@ export const updateApartment = async (
 ): Promise<void> => {
   const { id } = req.params;
   logger.debug(
-    { apartmentId: id, body: req.body, userId: req.user?.userId },
+    { apartmentId: id, updatedFields: Object.keys(req.body ?? {}), userId: req.user?.userId },
     '✏️ PATCH /api/apartments/:id',
   );
 

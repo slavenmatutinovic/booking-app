@@ -8,8 +8,7 @@ import { Prisma } from '@prisma/client';
 import { prismaDateToDateOnly } from '../config/persistance/dateAdapter';
 
 // 🛡️ Pomeramo folder POTPUNO van projekta (izvan web root-a)
-// Koristimo '../../../../' da izađemo iz src, controllers i samog booking-app foldera
-const BACKUP_DIR = path.join(__dirname, '../../../../booking_app_secure_backups');
+const getBackupDir = (): string => env.BACKUP_DIR;
 
 /**
  * Inicijalizuje i kreira bezbedan folder za bekap ukoliko ne postoji.
@@ -17,10 +16,11 @@ const BACKUP_DIR = path.join(__dirname, '../../../../booking_app_secure_backups'
  * sprečavajući rušenje Node.js procesa pri startup-u!
  */
 export const initializeBackupDirectory = async (): Promise<void> => {
+  const backupDir = getBackupDir();
   try {
     // 1. Proveravamo postojanje foldera asinhrono
-    await fs.stat(BACKUP_DIR);
-    console.log('📂 Bezbedan bekap direktorijum već postoji na putanji:', BACKUP_DIR);
+    await fs.stat(getBackupDir());
+    console.log('📂 Bezbedan bekap direktorijum već postoji na putanji:', getBackupDir);
   } catch (error) {
     const errObj = error as Record<string, unknown>;
 
@@ -28,8 +28,8 @@ export const initializeBackupDirectory = async (): Promise<void> => {
     if (errObj?.code === 'ENOENT') {
       try {
         // Kreiramo folder sa restriktivnim permisijama (samo vlasnik sistema može da čita i piše)
-        await fs.mkdir(BACKUP_DIR, { recursive: true, mode: 0o700 });
-        console.log('✨ Uspešno kreiran novi bezbedan bekap direktorijum na disku:', BACKUP_DIR);
+        await fs.mkdir(backupDir, { recursive: true, mode: 0o700 });
+        console.log('✨ Uspešno kreiran novi bezbedan bekap direktorijum na disku:', backupDir);
         return; // Uspešno završavamo funkciju, nema propagacije greške!
       } catch (mkdirError) {
         const mkdirErrObj = mkdirError as Record<string, unknown>;
@@ -65,7 +65,21 @@ async function generateJsonData(): Promise<string> {
     }),
     prisma.apartment.findMany(),
     prisma.booking.findMany(),
-    prisma.reservationRequest.findMany(),
+    prisma.reservationRequest.findMany({
+      select: {
+        id: true,
+        apartmentId: true,
+        guest: true,
+        email: true,
+        phone: true,
+        startDate: true,
+        endDate: true,
+        capacity: true,
+        status: true,
+        expiresAt: true,
+        createdAt: true,
+      },
+    }),
   ]);
 
   const normalizedBookings = bookings.map((b) => ({
@@ -82,7 +96,7 @@ async function generateJsonData(): Promise<string> {
 
   const backupObj = {
     exportedAt: new Date().toISOString(),
-    version: '1.0',
+    version: '1.1',
     tables: {
       users,
       apartments,
@@ -201,15 +215,16 @@ async function generateExcelWorkbook(): Promise<Workbook> {
  * Uklanja sve bekap fajlove (JSON i XLSX) starije od 7 dana.
  */
 async function cleanupOldBackups(): Promise<void> {
+  const backupDir = getBackupDir();
   try {
-    const files = await fs.readdir(BACKUP_DIR);
+    const files = await fs.readdir(backupDir);
     const now = Date.now();
     const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
     let deletedCount = 0;
 
     for (const file of files) {
       if (file.startsWith('backup_') && (file.endsWith('.json') || file.endsWith('.xlsx'))) {
-        const filePath = path.join(BACKUP_DIR, file);
+        const filePath = path.join(backupDir, file);
         const stat = await fs.stat(filePath);
 
         if (now - stat.mtimeMs > SEVEN_DAYS_MS) {
@@ -234,45 +249,67 @@ async function cleanupOldBackups(): Promise<void> {
 /**
  * Pokreće ujedinjeni proces kreiranja foldera, generisanja i paralelnog upisa.
  */
-export const runCombinedBackup = async (ifupdate?: string): Promise<void> => {
-  if (!ifupdate) {
-    logger.info('⏰ Pokrećem kompletan noćni bekap sistem (JSON + Excel)...');
-  } else {
-    logger.info(`⏰ Pokrećem bekap sistem zbog izmene: ${ifupdate} (JSON + Excel)...`);
+export const runCombinedBackup = async (
+  ifupdate?: string,
+  coalesceOptions?: { debounceMs?: number; minIntervalMs?: number },
+): Promise<void> => {
+  // 1. Single-flight lock: ako je bekap već u toku (bilo iz cron-a ili mutacije),
+  //    označi pending zahtev i odmah izađi bez duplog opterećenja baze i diska.
+  if (isBackupRunning) {
+    hasPendingBackupRequest = true;
+    pendingTriggerReason = ifupdate ?? pendingTriggerReason ?? 'coalesced_backup';
+    logger.warn(
+      { trigger: ifupdate ?? 'scheduled_cron' },
+      '⚠️ SEC-12: Preskačem paralelni bekap jer je jedan proces već u toku (spojeno u sledeći ciklus).',
+    );
+    return;
   }
 
-  try {
-    // 1. ✅ ZAJEDNIČKA PROVERA DIREKTORIJUMA (Samo jednom na serveru)
-    await fs.mkdir(BACKUP_DIR, { recursive: true });
-    logger.info({ path: BACKUP_DIR }, '📁 Bekap direktorijum je spreman na serveru');
+  isBackupRunning = true;
+  hasPendingBackupRequest = false;
 
-    // 2. ⚡ PARALELNO GENERISANJE PODATAKA (U radnoj memoriji)
+  logger.info(
+    { trigger: ifupdate ?? 'scheduled_cron' },
+    '⏰ Pokrećem šifrovani bekap sistem (JSON + Excel)...',
+  );
+  const backupDir = getBackupDir();
+  try {
+    await initializeBackupDirectory();
+
     const [jsonString, excelWorkbook] = await Promise.all([
       generateJsonData(),
       generateExcelWorkbook(),
     ]);
 
-    // 3. 🎯 IDENTIČAN TIMESTAMPO ZA OBA FAJLA
+    const rawExcelBuffer = Buffer.from(await excelWorkbook.xlsx.writeBuffer());
+    const encryptedJson = encryptBackupBuffer(Buffer.from(jsonString, 'utf-8'));
+    const encryptedExcel = encryptBackupBuffer(rawExcelBuffer);
+
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const jsonPath = path.join(backupDir, `backup_${timestamp}.json.enc`);
+    const excelPath = path.join(backupDir, `backup_${timestamp}.xlsx.enc`);
 
-    const jsonPath = path.join(BACKUP_DIR, `backup_${timestamp}.json`);
-    const excelPath = path.join(BACKUP_DIR, `backup_${timestamp}.xlsx`);
-
-    // 4. 📝 PARALELAN ASINHRONI UPIS NA ČVRSTI DISK SERVERA
     await Promise.all([
-      fs.writeFile(jsonPath, jsonString, 'utf-8'),
-      excelWorkbook.xlsx.writeFile(excelPath),
+      fs.writeFile(jsonPath, encryptedJson, { mode: 0o600 }),
+      fs.writeFile(excelPath, encryptedExcel, { mode: 0o600 }),
     ]);
 
-    logger.info(`✅ Uspešno upisani fajlovi na disk:\n -> ${jsonPath}\n -> ${excelPath}`);
+    logger.info({ jsonPath, excelPath }, '✅ Šifrovani bekap fajlovi uspešno upisani na disk');
 
-    // 5. Pokretanje auto-čišćenja istorije
     await cleanupOldBackups();
-
-    logger.info('✅ Kompletan noćni bekap je uspešno završen.');
   } catch (err) {
-    logger.error({ err }, '❌ Noćni bekap sistem je prekinut zbog kritične greške.');
+    logger.error({ err }, '❌ Bekap sistem prekinut zbog greške.');
     throw err;
+  } finally {
+    isBackupRunning = false;
+    lastBackupCompletedAt = Date.now();
+
+    // Ako je tokom trajanja bekapa stigao nov zahtev (npr. cron ili nova rezervacija),
+    // zakaži tačno jedan naredni ciklus
+    if (hasPendingBackupRequest) {
+      hasPendingBackupRequest = false;
+      scheduleDebouncedBackup(pendingTriggerReason ?? 'coalesced_backup', coalesceOptions);
+    }
   }
 };
 
@@ -301,3 +338,121 @@ export const initBackupCron = () => {
     '⏰ Cron zadatak registrovan: Sinhronizovani JSON + Excel bekap (svake noći u 02:00h)',
   );
 };
+import crypto from 'crypto';
+import { env } from '../config/env';
+
+function getBackupEncryptionKey(): Buffer {
+  if (env.BACKUP_ENCRYPTION_KEY) {
+    return Buffer.from(env.BACKUP_ENCRYPTION_KEY, 'hex');
+  }
+  return crypto.createHash('sha256').update(`backup-dev:${env.JWT_SECRET}`).digest();
+}
+
+export function encryptBackupBuffer(plainBuffer: Buffer): Buffer {
+  const key = getBackupEncryptionKey();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plainBuffer), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return Buffer.concat([iv, authTag, encrypted]);
+}
+
+export function decryptBackupBuffer(encryptedBuffer: Buffer): Buffer {
+  if (encryptedBuffer.length < 28) {
+    throw new Error('Neispravan ili oštećen šifrovani bekap fajl.');
+  }
+  const key = getBackupEncryptionKey();
+  const iv = encryptedBuffer.subarray(0, 12);
+  const authTag = encryptedBuffer.subarray(12, 28);
+  const ciphertext = encryptedBuffer.subarray(28);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(authTag);
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+}
+
+// =============================================================================
+// 🛡️ SEC-12: SINGLE-FLIGHT + DEBOUNCE SCHEDULER ZA BEKAP
+// =============================================================================
+
+let isBackupRunning = false;
+let hasPendingBackupRequest = false;
+let pendingTriggerReason: string | undefined;
+let debounceTimer: NodeJS.Timeout | null = null;
+let lastBackupCompletedAt = 0;
+
+const BACKUP_DEBOUNCE_MS = 5_000; // Grupiše brze uzastopne izmene u 5s prozor
+const BACKUP_MIN_INTERVAL_MS = 60_000; // Najviše jedan event-driven bekap u 60s
+
+/**
+ * Zakazuje bekap sa debounce-om i single-flight zaključavanjem (SEC-12).
+ * Garantuje da se nikada ne izvršavaju dva bekapa paralelno i sprečava
+ * zatrpavanje baze/diska kod serije brzih admin mutacija.
+ */
+// =============================================================================
+// 🛡️ SEC-12: SINGLE-FLIGHT + DEBOUNCE SCHEDULER ZA BEKAP
+// =============================================================================
+
+export function scheduleDebouncedBackup(
+  reason?: string,
+  options?: { debounceMs?: number; minIntervalMs?: number },
+): void {
+  const debounceMs = options?.debounceMs ?? BACKUP_DEBOUNCE_MS;
+  const minIntervalMs = options?.minIntervalMs ?? BACKUP_MIN_INTERVAL_MS;
+
+  pendingTriggerReason = reason ?? pendingTriggerReason ?? 'booking_mutation';
+
+  if (isBackupRunning) {
+    hasPendingBackupRequest = true;
+    logger.debug(
+      { reason: pendingTriggerReason },
+      '⏳ SEC-12: Bekap je već u toku — spajam zahtev u sledeći ciklus.',
+    );
+    return;
+  }
+
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+  }
+
+  const elapsedSinceLast = Date.now() - lastBackupCompletedAt;
+  const cooldownRemaining = Math.max(0, minIntervalMs - elapsedSinceLast);
+  const effectiveDelay = Math.max(debounceMs, cooldownRemaining);
+
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    const trigger = pendingTriggerReason;
+    pendingTriggerReason = undefined;
+    void runCombinedBackup(trigger, options).catch(() => {});
+  }, effectiveDelay);
+  debounceTimer.unref();
+}
+
+async function executeSingleFlightBackup(options?: {
+  debounceMs?: number;
+  minIntervalMs?: number;
+}): Promise<void> {
+  if (isBackupRunning) {
+    hasPendingBackupRequest = true;
+    return;
+  }
+
+  isBackupRunning = true;
+  hasPendingBackupRequest = false;
+  const trigger = pendingTriggerReason;
+  pendingTriggerReason = undefined;
+
+  try {
+    await runCombinedBackup(trigger);
+  } catch (err) {
+    logger.error({ err, trigger }, '❌ SEC-12: Zakazani bekap nije uspeo');
+  } finally {
+    isBackupRunning = false;
+    lastBackupCompletedAt = Date.now();
+
+    // Ako su stigle nove izmene dok je prethodni bekap trajao, zakaži tačno jedan naredni
+    if (hasPendingBackupRequest) {
+      hasPendingBackupRequest = false;
+      scheduleDebouncedBackup(pendingTriggerReason ?? 'coalesced_mutations', options);
+    }
+  }
+}

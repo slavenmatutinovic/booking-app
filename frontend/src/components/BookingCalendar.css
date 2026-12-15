@@ -11,6 +11,9 @@
 .booking-bar * {
   pointer-events: none;
 }
+.booking-bar .booking-delete {
+  pointer-events: auto;
+}
 
 :root {
   /* [QUALITY-2] ISPRAVKA: Bilo 240px, JS konstanta je 156/160px — usklađeno */

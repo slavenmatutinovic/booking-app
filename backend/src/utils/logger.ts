@@ -4,6 +4,40 @@ import { env } from '../config/env'; // Uvezite vaš verifikovani env sa Zod-om
 // 1. Kreiramo bazičnu konfiguraciju
 const config: pino.LoggerOptions = {
   level: env.NODE_ENV === 'development' ? 'debug' : 'info',
+  redact: {
+    paths: [
+      'password',
+      'token',
+      'emailToken',
+      'jwtToken',
+      'authorization',
+      'cookie',
+      'email',
+      'phone',
+      'guest',
+      '*.password',
+      '*.token',
+      '*.emailToken',
+      '*.authorization',
+      '*.cookie',
+      '*.email',
+      '*.phone',
+      '*.guest',
+      'body.password',
+      'body.email',
+      'body.phone',
+      'body.guest',
+      'body.token',
+      'req.headers.authorization',
+      'req.headers.cookie',
+      'details.email',
+      'details.phone',
+      'details.guest',
+      'details.token',
+      'details.password',
+    ],
+    censor: '[REDACTED]',
+  },
 };
 
 // 2. Dinamički dodajemo transport SAMO u developmentu

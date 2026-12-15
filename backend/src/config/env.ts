@@ -24,6 +24,7 @@
 
 import { z } from 'zod';
 import 'dotenv/config'; // Osigurava da su .env varijable učitane pre provere
+import path from 'path';
 
 const isLocalhostUrl = (urlStr: string): boolean => {
   try {
@@ -115,6 +116,7 @@ const envSchema = z
       .string()
       .default('false')
       .transform((v) => v === 'true'),
+    BACKUP_DIR: z.string().trim().min(1).optional(),
     TRUST_PROXY: z
       .string()
       .optional()
@@ -126,6 +128,21 @@ const envSchema = z
       }),
     INSTANCE_MODE: z.enum(['single', 'multi']).default('single'),
     REDIS_URL: z.string().url().optional(),
+    BACKUP_ENCRYPTION_KEY: z.preprocess(
+      (val) =>
+        typeof val === 'string' && val.trim() === ''
+          ? undefined
+          : typeof val === 'string'
+            ? val.trim()
+            : val,
+      z
+        .string()
+        .regex(/^[0-9a-fA-F]{64}$/, {
+          message:
+            'BACKUP_ENCRYPTION_KEY mora biti 64-karakterni hex string (32 bajta za AES-256).',
+        })
+        .optional(),
+    ),
   })
   // [NOVO] Stroga validacija produkcijskih URL-ova (obaveznost, HTTPS protokol i zabrana localhost-a)
   .superRefine((data, ctx) => {
@@ -165,6 +182,45 @@ const envSchema = z
           });
         }
       }
+      if (data.NODE_ENV === 'production' && !data.BACKUP_ENCRYPTION_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BACKUP_ENCRYPTION_KEY'],
+          message: 'SEC-11: BACKUP_ENCRYPTION_KEY je obavezan u produkciji za šifrovanje bekapa.',
+        });
+      }
+      if (data.NODE_ENV === 'production' && !data.BACKUP_DIR) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BACKUP_DIR'],
+          message: 'SEC-13: BACKUP_DIR je obavezan u produkciji (npr. /var/backups/booking-app).',
+        });
+      }
+
+      if (data.BACKUP_DIR) {
+        if (!path.isAbsolute(data.BACKUP_DIR)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['BACKUP_DIR'],
+            message: 'SEC-13: BACKUP_DIR mora biti apsolutna putanja.',
+          });
+        }
+
+        // Provera da bekap direktorijum nije unutar samog projekta (web-root / deploy paket)
+        const projectRoot = path.resolve(__dirname, '../../../..');
+        const resolvedBackup = path.resolve(data.BACKUP_DIR);
+        if (
+          resolvedBackup === projectRoot ||
+          resolvedBackup.startsWith(`${projectRoot}${path.sep}`)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['BACKUP_DIR'],
+            message:
+              'SEC-13: BACKUP_DIR ne sme biti unutar direktorijuma aplikacije (web-root / deploy paket).',
+          });
+        }
+      }
 
       if (!data.FRONTEND_URL) {
         ctx.addIssue({
@@ -195,6 +251,9 @@ const envSchema = z
     ...data,
     BACKEND_URL: (data.BACKEND_URL ?? `http://localhost:${data.PORT}`).replace(/\/+$/, ''),
     FRONTEND_URL: (data.FRONTEND_URL ?? 'http://localhost:5173').replace(/\/+$/, ''),
+    BACKUP_DIR: path.resolve(
+      data.BACKUP_DIR ?? path.resolve(__dirname, '../../../../booking_app_secure_backups'),
+    ),
   }));
 
 export const parseEnv = (rawEnv: NodeJS.ProcessEnv = process.env): EnvType => {

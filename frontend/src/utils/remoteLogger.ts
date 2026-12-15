@@ -78,6 +78,72 @@ interface RemoteLogPayload {
 // 📡 LOGGER FUNKCIJA
 // =============================================================================
 
+const SENSITIVE_KEYS = new Set([
+  'password',
+  'token',
+  'emailtoken',
+  'jwttoken',
+  'accesstoken',
+  'refreshtoken',
+  'authorization',
+  'cookie',
+  'secret',
+  'email',
+  'phone',
+  'guest',
+]);
+
+/**
+ * Uklanja ?token=..., Bearer tokene i email adrese iz slobodnog teksta (npr. stack trace ili poruka).
+ */
+export function sanitizeLogString(input: string): string {
+  return input
+    .replace(/([?&](?:token|emailToken|code|secret|password)=)[^&\s#]+/gi, '$1[REDACTED]')
+    .replace(/(Bearer\s+)[A-Za-z0-9\-._~+/]+=*/gi, '$1[REDACTED]')
+    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, '[REDACTED_EMAIL]');
+}
+
+/**
+ * Rekurzivno čisti osetljiva polja iz errorDetails objekta pre slanja na server (SEC-09).
+ */
+export function scrubSensitiveData(value: unknown, depth = 0): unknown {
+  if (depth > 4) return '[MAX_DEPTH]';
+  if (value === null || value === undefined) return value;
+
+  if (typeof value === 'string') {
+    return sanitizeLogString(value);
+  }
+
+  if (value instanceof Error) {
+    return {
+      name: value.name,
+      message: sanitizeLogString(value.message),
+      ...(value.stack ? { stack: sanitizeLogString(value.stack).slice(0, 800) } : {}),
+    };
+  }
+
+  if (Array.isArray(value)) {
+    return value.slice(0, 20).map((item) => scrubSensitiveData(item, depth + 1));
+  }
+
+  if (typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+        cleaned[key] = '[REDACTED]';
+      } else {
+        cleaned[key] = scrubSensitiveData(val, depth + 1);
+      }
+    }
+    return cleaned;
+  }
+
+  return value;
+}
+
+export function getSafeCurrentUrl(): string {
+  return `${window.location.origin}${window.location.pathname}`;
+}
 /**
  * Šalje log poruku na backend (POST /api/logs) i opciono u browser konzolu.
  *
@@ -89,6 +155,9 @@ export const remoteLogger = async ({
   message,
   errorDetails,
 }: RemoteLogPayload): Promise<void> => {
+  const safeMessage = sanitizeLogString(message);
+  const safeDetails = scrubSensitiveData(errorDetails);
+  const safeUrl = getSafeCurrentUrl();
   // ── Lokalna konzola (samo u development modu) ─────────────────────────────
   //
   // import.meta.env.DEV je Vite konstanta — u production build-u se uklanja.
@@ -112,14 +181,14 @@ export const remoteLogger = async ({
       },
       body: JSON.stringify({
         level,
-        message,
+        message: safeMessage,
         // Error objekti se ne mogu serijalizovati JSON.stringify-om direktno —
         // koristimo .message da dobijemo string reprezentaciju
-        errorDetails: errorDetails instanceof Error ? errorDetails.message : errorDetails,
+        errorDetails: safeDetails,
         // URL stranice gdje se greška desila — korisno za debugging
         // ⚠️  PAZNJA: Ako URL sadrži osjetljive query parametre, ukloniti ih:
         // url: window.location.origin + window.location.pathname  (bez query)
-        url: window.location.origin + window.location.pathname,
+        url: safeUrl,
       }),
     });
   } catch (networkError: unknown) {

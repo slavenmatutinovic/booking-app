@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
+import { cleanAllTestTables } from './test-utils';
 
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -30,8 +31,8 @@ jest.mock('../utils/emailService', () => ({
 }));
 
 jest.mock('../cron/backupCreation', () => ({
-  runCombinedBackup: jest.fn(async () => {}),
-  initializeBackupDirectory: jest.fn(async () => {}),
+  runCombinedBackup: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  scheduleDebouncedBackup: jest.fn<() => void>(),
 }));
 
 import bookingsRouter from '../routes/bookingsRoutes';
@@ -58,10 +59,7 @@ const FUTURE_START_2 = '2027-09-01';
 const FUTURE_END_2 = '2027-09-07';
 
 beforeAll(async () => {
-  await prisma.reservationRequest.deleteMany({});
-  await prisma.booking.deleteMany({});
-  await prisma.apartmentRate.deleteMany({});
-  await prisma.apartment.deleteMany({ where: { name: { startsWith: 'TEST-' } } });
+  await cleanAllTestTables();
 
   const apt = await prisma.apartment.create({
     data: { name: 'TEST-Apartman-A', description: 'Test apartman' },
@@ -80,10 +78,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.reservationRequest.deleteMany({});
-  await prisma.booking.deleteMany({});
-  await prisma.apartmentRate.deleteMany({});
-  await prisma.apartment.deleteMany({ where: { name: { startsWith: 'TEST-' } } });
+  await cleanAllTestTables();
   await prisma.$disconnect();
 });
 

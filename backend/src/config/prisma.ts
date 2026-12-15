@@ -18,7 +18,21 @@ function createExtendedPrismaClient(pool: pg.Pool) {
   }).$extends({
     query: {
       $allOperations(args) {
-        if (env.NODE_ENV === 'development') {
+        if (env.NODE_ENV !== 'development') {
+          return args.query(args.args);
+        }
+
+        const ready =
+          pool.totalCount > 0
+            ? Promise.resolve()
+            : pool
+                .connect()
+                .then((client) => {
+                  client.release();
+                })
+                .catch(() => undefined);
+
+        return ready.then(() => {
           const start = performance.now();
           return args.query(args.args).then((result) => {
             const duration = performance.now() - start;
@@ -29,8 +43,7 @@ function createExtendedPrismaClient(pool: pg.Pool) {
             }
             return result;
           });
-        }
-        return args.query(args.args);
+        });
       },
     },
   });

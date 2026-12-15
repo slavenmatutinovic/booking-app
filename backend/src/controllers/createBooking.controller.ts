@@ -11,7 +11,7 @@ import {
   prismaDateToDateOnly,
 } from '../../../backend/src/config/persistance/dateAdapter';
 import { findConflictingBooking, calculateStayPriceDecimal } from '../utils/bookingConflict';
-import { calculateStayPriceShared } from '../../../shared/pricing';
+
 import { toBookingDto } from '../mappers/booking.mapper';
 
 type ApartmentRow = { id: string };

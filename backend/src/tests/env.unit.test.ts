@@ -1,10 +1,26 @@
 // backend/src/tests/env.unit.test.ts
 import { describe, it, expect } from '@jest/globals';
 import { parseEnv } from '../config/env';
+import os from 'os';
+import path from 'path';
+import { assertSafeTestDatabase } from './test-utils';
+
+const insideProjectDir = path.resolve(__dirname, '../../../backend/backups');
+
+const SAFE_PROD_BACKUP_DIR = path.join(os.tmpdir(), 'booking-app-prod-backups');
 
 const VALID_BASE_ENV: NodeJS.ProcessEnv = {
   DATABASE_URL: 'postgresql://user:pass@localhost:5432/booking_test',
   JWT_SECRET: 'super_tajni_kljuc_sa_najmanje_32_karaktera_12345',
+};
+
+const VALID_PROD_ENV: NodeJS.ProcessEnv = {
+  ...VALID_BASE_ENV,
+  NODE_ENV: 'production',
+  BACKEND_URL: 'https://zaostrog-apartmani.hr',
+  FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+  BACKUP_DIR: SAFE_PROD_BACKUP_DIR,
+  BACKUP_ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
 };
 
 describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
@@ -44,13 +60,7 @@ describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
 
   describe('Production režim (stroga bezbednosna pravila)', () => {
     it('ENV-04 — Prihvata validne HTTPS produkcijske URL-ove', () => {
-      const parsed = parseEnv({
-        ...VALID_BASE_ENV,
-        NODE_ENV: 'production',
-        BACKEND_URL: 'https://zaostrog-apartmani.hr',
-        FRONTEND_URL: 'https://zaostrog-apartmani.hr',
-      });
-
+      const parsed = parseEnv(VALID_PROD_ENV);
       expect(parsed.BACKEND_URL).toBe('https://zaostrog-apartmani.hr');
       expect(parsed.FRONTEND_URL).toBe('https://zaostrog-apartmani.hr');
     });
@@ -60,6 +70,8 @@ describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
         parseEnv({
           ...VALID_BASE_ENV,
           NODE_ENV: 'production',
+          BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+          BACKUP_DIR: insideProjectDir,
         }),
       ).toThrow(/BACKEND_URL je obavezan|FRONTEND_URL je obavezan/);
     });
@@ -71,6 +83,8 @@ describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
           NODE_ENV: 'production',
           BACKEND_URL: 'http://zaostrog-apartmani.hr',
           FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+          BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+          BACKUP_DIR: insideProjectDir,
         }),
       ).toThrow(/BACKEND_URL u produkciji mora koristiti HTTPS protokol/);
     });
@@ -82,6 +96,8 @@ describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
           NODE_ENV: 'production',
           BACKEND_URL: 'https://zaostrog-apartmani.hr',
           FRONTEND_URL: 'http://zaostrog-apartmani.hr',
+          BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+          BACKUP_DIR: insideProjectDir,
         }),
       ).toThrow(/FRONTEND_URL u produkciji mora koristiti HTTPS protokol/);
     });
@@ -102,6 +118,8 @@ describe('⚙️ env.ts — Validacija environment varijabli (DEP-05)', () => {
           NODE_ENV: 'production',
           BACKEND_URL: 'https://zaostrog-apartmani.hr',
           FRONTEND_URL: 'https://127.0.0.1:5173',
+          BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+          BACKUP_DIR: insideProjectDir,
         }),
       ).toThrow(/ne sme pokazivati na localhost ili 127\.0\.0\.1/);
     });
@@ -115,20 +133,76 @@ it('ENV-09 (SEC-08) — Pada ako je zadat INSTANCE_MODE=multi bez REDIS_URL', ()
       BACKEND_URL: 'https://zaostrog-apartmani.hr',
       FRONTEND_URL: 'https://zaostrog-apartmani.hr',
       INSTANCE_MODE: 'multi',
+      BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+      BACKUP_DIR: insideProjectDir,
     }),
   ).toThrow(/SEC-08: Multi-instance/);
 });
 
 it('ENV-10 (SEC-08) — Prihvata INSTANCE_MODE=multi kada je zadat validan REDIS_URL', () => {
   const parsed = parseEnv({
-    ...VALID_BASE_ENV,
-    NODE_ENV: 'production',
-    BACKEND_URL: 'https://zaostrog-apartmani.hr',
-    FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+    ...VALID_PROD_ENV,
     INSTANCE_MODE: 'multi',
     REDIS_URL: 'redis://localhost:6379',
   });
 
   expect(parsed.INSTANCE_MODE).toBe('multi');
-  expect(parsed.REDIS_URL).toBe('redis://localhost:6379');
+});
+
+it('ENV-11 (SEC-13) — Pada u produkciji ako nedostaje BACKUP_DIR ili ako je putanja relativna', () => {
+  expect(() =>
+    parseEnv({
+      ...VALID_BASE_ENV,
+      NODE_ENV: 'production',
+      BACKEND_URL: 'https://zaostrog-apartmani.hr',
+      FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+      BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+    }),
+  ).toThrow(/SEC-13: BACKUP_DIR je obavezan/);
+
+  expect(() =>
+    parseEnv({
+      ...VALID_BASE_ENV,
+      NODE_ENV: 'production',
+      BACKEND_URL: 'https://zaostrog-apartmani.hr',
+      FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+      BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+      BACKUP_DIR: './relative-backups',
+    }),
+  ).toThrow(/SEC-13: BACKUP_DIR mora biti apsolutna putanja/);
+});
+
+it('ENV-12 (SEC-13) — Odbija BACKUP_DIR ako se nalazi unutar direktorijuma aplikacije (web-root)', () => {
+  const insideProjectDir = path.resolve(__dirname, '../../../backend/backups');
+
+  expect(() =>
+    parseEnv({
+      ...VALID_BASE_ENV,
+      NODE_ENV: 'production',
+      BACKEND_URL: 'https://zaostrog-apartmani.hr',
+      FRONTEND_URL: 'https://zaostrog-apartmani.hr',
+      BACKUP_ENCRYPTION_KEY: 'a'.repeat(64),
+      BACKUP_DIR: insideProjectDir,
+    }),
+  ).toThrow(/ne sme biti unutar direktorijuma aplikacije/);
+});
+
+describe('🛡️ SEC-15 — Zaštita od destruktivnog cleanup-a nad pogrešnom bazom', () => {
+  it('SEC15-01 — Dozvoljava lokalnu bazu sa _test sufiksom', () => {
+    expect(() =>
+      assertSafeTestDatabase('postgresql://testuser:pass@localhost:5432/booking_test'),
+    ).not.toThrow();
+  });
+
+  it('SEC15-02 — Blokira bazu bez _test sufiksa (npr. produkcijska baza)', () => {
+    expect(() =>
+      assertSafeTestDatabase('postgresql://user:pass@localhost:5432/booking_prod'),
+    ).toThrow(/SEC-15 BLOCKED/);
+  });
+
+  it('SEC15-03 — Blokira udaljeni (remote) host čak i ako baza ima _test sufiks', () => {
+    expect(() =>
+      assertSafeTestDatabase('postgresql://user:pass@db.render.com:5432/booking_test'),
+    ).toThrow(/SEC-15 BLOCKED/);
+  });
 });

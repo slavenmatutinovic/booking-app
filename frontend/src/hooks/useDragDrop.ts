@@ -170,33 +170,68 @@ export const useDragDrop = ({
     };
 
     const handleGlobalMouseUp = async (e: MouseEvent) => {
-      const { dragging: curDrag, dragValid: currentDragValid } = stateRef.current;
+      const {
+        dragging: curDrag,
+        bookings: curBookings,
+        apartments: curApartments,
+      } = stateRef.current;
       if (!curDrag) return;
 
-      const deltaX = e.clientX - curDrag.startX;
-      const daysShifted = Math.round(deltaX / dayW);
+      const daysShifted = Math.round((e.clientX - curDrag.startX) / dayW);
+      const startDate = addDaysYMD(curDrag.originalStart, daysShifted);
+      const endDate = addDaysYMD(curDrag.originalEnd, daysShifted);
 
       document.documentElement.style.removeProperty('--drag-offset-x');
-
       setDragging(null);
       setDragStatus({ valid: true, shift: 0 });
 
-      // Save changes to the database only if the placement is valid and has shifted
-      if (currentDragValid && daysShifted !== 0) {
-        const finalStartStr = addDaysYMD(curDrag.originalStart, daysShifted);
-        const finalEndStr = addDaysYMD(curDrag.originalEnd, daysShifted);
+      if (daysShifted === 0) return;
 
-        const payload = {
-          startDate: finalStartStr,
-          endDate: finalEndStr,
-        };
+      // IZMENA: ne čitamo dragValid iz ref-a. Računamo sudar ovde, na datumima u trenutku puštanja.
+      let overlaps = false;
+      for (const b of curBookings) {
+        if (b.apartmentId !== curDrag.apartmentId) continue;
+        if (b.id === curDrag.bookingId) continue;
+        if (
+          intervalsOverlap(
+            { startDate: startDate, endDate: endDate },
+            { startDate: b.start, endDate: b.end },
+          )
+        ) {
+          overlaps = true;
+          break;
+        }
+      }
 
+      // IZMENA: quoted je samo lokalna cena, ne nova funkcija.
+      // null = apartman nema rates, pomeranje ide dalje kao i do sada.
+      // 0 = rates postoje, ali calculateStayPriceShared baci grešku (nema sezone) i pomeranje se ne šalje.
+      let quoted: number | null = null;
+      const currentApartment = curApartments.find((a) => a.id === curDrag.apartmentId);
+      if (currentApartment?.rates?.length) {
         try {
-          await onBookingUpdate(curDrag.bookingId, payload);
+          quoted = calculateStayPriceShared({
+            rates: currentApartment.rates,
+            startDateInput: startDate,
+            totalNights: nightsBetween(startDate, endDate),
+            bookingCapacity: Number(curDrag.capacity),
+            returnBreakdown: false,
+          }) as number;
+        } catch {
+          quoted = 0;
+        }
+      }
+
+      if (!overlaps && daysShifted !== 0 && quoted !== 0) {
+        try {
+          await onBookingUpdate(curDrag.bookingId, {
+            startDate: startDate,
+            endDate: endDate,
+          });
         } catch (err) {
           remoteLogger({
             level: 'error',
-            message: '❌ updateApartment — greška pri upisu',
+            message: '❌ updateBooking — greška pri upisu',
             errorDetails: { err },
           });
         }

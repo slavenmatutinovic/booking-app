@@ -152,8 +152,7 @@ function TimelineRowComponent({
           const isPast = dateStr !== '' && dateStr < currentTodayYMD;
           const isT = dateStr !== '' && dateStr === currentTodayYMD;
 
-          const isCheckOutDay = checkoutDaysSet.has(dateStr);
-          const blocked = (isSolidOcc && !isCheckOutDay) || isPast;
+          const blocked = isSolidOcc || isPast;
 
           return (
             <div

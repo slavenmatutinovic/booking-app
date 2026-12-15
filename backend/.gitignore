@@ -16,3 +16,8 @@ backend/backups/
 *.log
 aplikacija.log
 .xlsx
+
+backend/booking_app_secure_backups/
+test-results/
+playwright-report/
+coverage/

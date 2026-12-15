@@ -3,6 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
 import { createGracefulShutdown } from '../server';
+import { cleanAllTestTables } from './test-utils';
 
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -49,10 +50,7 @@ app.use('/api/apartments', apartmentsRouter);
 let testApartmentId: string;
 
 beforeAll(async () => {
-  await prisma.reservationRequest.deleteMany({});
-  await prisma.booking.deleteMany({});
-  await prisma.apartmentRate.deleteMany({});
-  await prisma.apartment.deleteMany({});
+  await cleanAllTestTables();
 
   const apartment = await prisma.apartment.create({
     data: {
@@ -75,10 +73,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await prisma.reservationRequest.deleteMany({});
-  await prisma.booking.deleteMany({});
-  await prisma.apartmentRate.deleteMany({});
-  await prisma.apartment.deleteMany({});
+  await cleanAllTestTables();
   await prisma.$disconnect();
 });
 

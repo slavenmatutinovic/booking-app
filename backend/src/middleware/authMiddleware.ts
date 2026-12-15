@@ -4,11 +4,44 @@ import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { prisma } from '../config/prisma';
 import { appCache, getCookieOptions } from '../utils/cache';
+import { z } from 'zod';
 
-interface JwtPayload {
-  userId: string;
-  role: 'ADMIN' | 'VIEWER';
-  tokenVersion: number;
+const jwtPayloadSchema = z.object({
+  userId: z.string().min(1),
+  role: z.enum(['ADMIN', 'VIEWER']),
+  tokenVersion: z.number().int().nonnegative(),
+});
+
+type JwtPayload = z.infer<typeof jwtPayloadSchema>;
+
+export const JWT_ISSUER = 'booking-app-api';
+export const JWT_AUDIENCE = 'booking-app-client';
+
+export const JWT_SIGN_OPTIONS: jwt.SignOptions = {
+  algorithm: 'HS256',
+  expiresIn: 2 * 60 * 60, // 2 sata u sekundama
+  issuer: JWT_ISSUER,
+  audience: JWT_AUDIENCE,
+};
+
+const JWT_VERIFY_OPTIONS: jwt.VerifyOptions = {
+  algorithms: ['HS256'],
+  issuer: JWT_ISSUER,
+  audience: JWT_AUDIENCE,
+};
+
+function verifyAndParseJwt(token: string): JwtPayload | null {
+  try {
+    const decoded = jwt.verify(token, env.JWT_SECRET, JWT_VERIFY_OPTIONS);
+    const parsed = jwtPayloadSchema.safeParse(decoded);
+    if (!parsed.success) {
+      logger.warn({ issues: parsed.error.issues }, '⚠️ JWT payload nije prošao runtime validaciju');
+      return null;
+    }
+    return parsed.data;
+  } catch {
+    return null;
+  }
 }
 
 // Proširivanje Express Request tipa — dostupno svuda gdje se importuje
@@ -90,7 +123,12 @@ export const requireAuth = async (
 
   try {
     const JWT_SECRET = env.JWT_SECRET;
-    const payload = jwt.verify(token, JWT_SECRET) as unknown as JwtPayload;
+    const payload = verifyAndParseJwt(token);
+    if (!payload) {
+      logger.warn('⚠️ requireAuth — Neispravan, istekao ili malformiran JWT token');
+      res.status(401).json({ error: 'Neispravan ili istekao token.' });
+      return;
+    }
 
     // Poziv maksimalno apstrahovanog helpera
     const cachedSession = await resolveSessionFromToken(payload);
@@ -157,7 +195,11 @@ export const optionalAuth = async (
 
   try {
     const JWT_SECRET = env.JWT_SECRET;
-    const payload = jwt.verify(token, JWT_SECRET) as unknown as JwtPayload;
+    const payload = verifyAndParseJwt(token);
+    if (!payload) {
+      next();
+      return;
+    }
 
     // Ponovna upotreba istog helpera
     const cachedSession = await resolveSessionFromToken(payload);

@@ -53,7 +53,7 @@ export const updateBooking = async (
 ): Promise<void> => {
   const rawId = req.params.id;
   logger.debug(
-    { bookingId: rawId, body: req.body, userId: req.user?.userId },
+    { bookingId: rawId, updatedFields: Object.keys(req.body ?? {}), userId: req.user?.userId },
     '✏️ PATCH /api/bookings/:id',
   );
 

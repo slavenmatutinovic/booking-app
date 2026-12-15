@@ -19,8 +19,8 @@ jest.mock('../middleware/authMiddleware', () => ({
 }));
 
 jest.mock('../cron/backupCreation', () => ({
-  runCombinedBackup: jest.fn(async () => {}),
-  initializeBackupDirectory: jest.fn(async () => {}),
+  runCombinedBackup: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
+  scheduleDebouncedBackup: jest.fn<() => void>(),
 }));
 
 jest.mock('../utils/emailService', () => ({

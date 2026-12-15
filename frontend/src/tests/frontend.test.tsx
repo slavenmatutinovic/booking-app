@@ -5,18 +5,7 @@
 // Pokriva sve otkrivene greške + kritične poslovne logike.
 //
 // Pokretanje:
-//   cd frontend
-//   npm install --save-dev vitest @testing-library/react @testing-library/user-event jsdom @testing-library/jest-dom
-//   npx vitest run src/tests/frontend.test.ts
-//
-// Struktura:
-//   1. Utils (parseDateStr, formatDate, bookingsConflict)
-//   2. calendarActions (executeCreateBooking, executeDeleteBooking, executeMoveBooking)
-//   3. useCalendarData hook
-//   4. BookingModal komponenta
-//   5. BookingBar komponenta
-//   6. App routing & auth guard
-//   7. AdminDashboard
+//   cd frontend && npm test
 // =============================================================================
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -37,6 +26,7 @@ import type { FrontendBooking } from '../types/ui';
 import { toast } from 'react-hot-toast';
 import { BookingBar } from '../components/BookingBar';
 import { BookingModal } from '../components/BookingModal';
+
 // ---------------------------------------------------------------------------
 // Shared mocks
 // ---------------------------------------------------------------------------
@@ -68,7 +58,7 @@ vi.mock('../utils/remoteLogger', () => ({
 }));
 
 // ---------------------------------------------------------------------------
-// §1  UTILS — parseDateStr / formatDate
+// §1  UTILS — parseYMDString / formatDisplayDate
 // ---------------------------------------------------------------------------
 
 describe('parseYMDString & formatDisplayDate', () => {
@@ -77,7 +67,6 @@ describe('parseYMDString & formatDisplayDate', () => {
     expect(d).toBe('2026-06-15');
     expect(isValidYMD('2028-02-29')).toBe(true);
 
-    // Odbija nepostojeće kalendarske datume i ISO timestamp-ove
     expect(isValidYMD('2027-02-29')).toBe(false);
     expect(isValidYMD('2026-06-15T00:00:00.000Z')).toBe(false);
     expect(() => parseYMDString('2026-06-15T00:00:00.000Z')).toThrow();
@@ -100,9 +89,6 @@ describe('parseYMDString & formatDisplayDate', () => {
 // ---------------------------------------------------------------------------
 
 describe('bookingsConflict', () => {
-  // [BUG-02] Nije pronađena greška u samoj logici, ali je kritična za UX.
-  // Ovo su boundary testovi koji pokrivaju sve edge-case scenarije.
-
   let bookingsConflict: typeof import('../hooks/calendarActions').bookingsConflict;
 
   beforeEach(async () => {
@@ -148,21 +134,19 @@ describe('bookingsConflict', () => {
     ).toBe(true);
   });
 
-  it('detektuje preklapanje na isti dan (touch)', () => {
-    // Graničan slučaj: rezervacija A završava istog dana kad B počinje
+  it('detektuje preklapanje za 1 noćenje koje ulazi u zauzet termin', () => {
     expect(
       bookingsConflict(
-        { start: parseYMDString('2026-06-15'), end: parseYMDString('2026-06-15') },
+        { start: parseYMDString('2026-06-14'), end: parseYMDString('2026-06-16') },
         makeBooking('2026-06-15', '2026-06-20'),
       ),
     ).toBe(true);
   });
 
-  it('NE detektuje preklapanje za susedne rezervacije', () => {
-    // A: 10-14, B: 15-20 — ne smeju da se sukobe
+  it('NE detektuje preklapanje za susedne rezervacije (check-out = check-in)', () => {
     expect(
       bookingsConflict(
-        { start: parseYMDString('2026-06-10'), end: parseYMDString('2026-06-14') },
+        { start: parseYMDString('2026-06-10'), end: parseYMDString('2026-06-15') },
         makeBooking('2026-06-15', '2026-06-20'),
       ),
     ).toBe(false);
@@ -199,12 +183,12 @@ describe('executeCreateBooking', () => {
       aptId: 'apt1',
       startDate: parseYMDString('2026-07-01'),
       endDate: parseYMDString('2026-07-05'),
-      totalDays: 5,
+      totalDays: 4,
       left: 0,
-      width: 200,
+      width: 160,
       aptIdx: 0,
     },
-    totalPrice: 0,
+    totalPrice: 400,
     capacity: 2,
     bookings: [],
     setBookings: vi.fn(),
@@ -212,7 +196,6 @@ describe('executeCreateBooking', () => {
   };
 
   it('[ADMIN] kreira booking direktno i ažurira lokalni state', async () => {
-    // [IZMENA] Zamenjeno staro `createBooking` aktuelnim nazivom `createBookingApi`
     vi.mocked(createBookingApi).mockResolvedValue({
       id: 'real-id-123',
       apartmentId: 'apt1',
@@ -235,13 +218,11 @@ describe('executeCreateBooking', () => {
       }),
     );
 
-    // Provjera da se selekcija zatvori
     expect(baseArgs.setSelection).toHaveBeenCalledWith(null);
   });
 
   it('[GOST] šalje zahtev (createBookingRequest) i uklanja optimistic bar', async () => {
     vi.mocked(createBookingRequest).mockResolvedValue({ message: 'Zahtev primljen' });
-    // [IZMENA] Zamenjeno `window.alert` špijunom nad `toast.success`
     const toastSuccessSpy = vi.spyOn(toast, 'success').mockImplementation(() => 'toast-id');
 
     await executeCreateBooking({ ...baseArgs, isAdmin: false });
@@ -253,27 +234,22 @@ describe('executeCreateBooking', () => {
   });
 
   it('rollback: briše optimistic booking ako API vrati grešku', async () => {
-    // [IZMENA] Zamenjeno `createBooking` sa `createBookingApi`
     vi.mocked(createBookingApi).mockRejectedValue(new Error('Termin zauzet'));
 
     await expect(executeCreateBooking({ ...baseArgs, isAdmin: true })).rejects.toThrow(
       'Termin zauzet',
     );
 
-    // setBookings mora biti pozvan da filtrira temp ID
     const setBookingsCalls = (baseArgs.setBookings as ReturnType<typeof vi.fn>).mock.calls;
-    expect(setBookingsCalls.length).toBeGreaterThanOrEqual(2); // add temp + filter temp
+    expect(setBookingsCalls.length).toBeGreaterThanOrEqual(2);
   });
 
   it('blokira kreiranje ako guestName je prazan string', async () => {
     await executeCreateBooking({ ...baseArgs, guestName: '   ', isAdmin: true });
-
-    // [IZMENA] Zamenjeno `createBooking` sa `createBookingApi`
     expect(createBookingApi).not.toHaveBeenCalled();
   });
 
   it('[BUG-04] detektuje lokalni konflikt i blokira slanje', async () => {
-    // [IZMENA] Zamenjeno `window.alert` špijunom nad `toast.error`
     const toastErrorSpy = vi.spyOn(toast, 'error').mockImplementation(() => 'toast-id');
 
     const existingBooking = {
@@ -294,7 +270,6 @@ describe('executeCreateBooking', () => {
       isAdmin: true,
     });
 
-    // [IZMENA] Zamenjeno `createBooking` sa `createBookingApi` i provera `toast.error`
     expect(createBookingApi).not.toHaveBeenCalled();
     expect(toastErrorSpy).toHaveBeenCalledWith('Izabrani termin je zauzet!');
     toastErrorSpy.mockRestore();
@@ -332,7 +307,6 @@ describe('executeDeleteBooking', () => {
     const setBookings = vi.fn();
     await executeDeleteBooking('bkg-99', setBookings);
 
-    // Prva poziv treba da filtrira
     const firstCall = setBookings.mock.calls[0][0];
     const filtered = firstCall([existingBooking]);
     expect(filtered).toHaveLength(0);
@@ -342,7 +316,6 @@ describe('executeDeleteBooking', () => {
     apiDeleteBooking.mockRejectedValue(new Error('Server error'));
 
     const setBookings = vi.fn();
-    // Pre rollbacka moramo da obezbedimo da setBookings drži stanje
     setBookings.mockImplementation((fn) => {
       if (typeof fn === 'function') return fn([existingBooking]);
     });
@@ -360,7 +333,6 @@ describe('BookingModal', () => {
     showModal: true,
     selData: {
       aptId: 'apt1',
-      // [IZMENA] Zamenjeni `new Date(...)` objekti brendiranim YMDString vrednostima
       startDate: parseYMDString('2026-07-01'),
       endDate: parseYMDString('2026-07-05'),
       totalDays: 4,
@@ -378,13 +350,20 @@ describe('BookingModal', () => {
     currentUser: { id: 'u1', email: 'admin@test.com', role: 'ADMIN' as const },
     bookingError: null,
     isCreating: false,
-    // [IZMENA] Dodato obavezno polje `activeRates` iz BookingModalProps
-    activeRates: [],
+    activeRates: [
+      {
+        id: 'rate-1',
+        apartmentId: 'apt1',
+        startDate: parseYMDString('2026-07-01'),
+        endDate: parseYMDString('2026-08-01'),
+        price: 100,
+        capacity: 2,
+      },
+    ],
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
-    // Dodajemo .row elemente u DOM za layout kalkulaciju
     const row = document.createElement('div');
     row.className = 'row';
     document.body.appendChild(row);
@@ -443,8 +422,9 @@ describe('BookingModal', () => {
     await user.click(screen.getByRole('button', { name: /Kreiraj rezervaciju/i }));
 
     expect(mockCreate).toHaveBeenCalledWith(
-      { guestName: 'Ana', email: 'ana@test.com', phone: '0641234567' },
+      { guestName: 'Ana', email: 'ana@test.com', phone: '0641234567', capacity: 2 },
       baseProps.selData,
+      400,
     );
   });
 
@@ -543,21 +523,25 @@ describe('BookingBar', () => {
     expect(screen.getByLabelText(/Obriši rezervaciju/i)).toBeInTheDocument();
   });
 
-  it('X dugme poziva deleteBooking klikom', async () => {
+  it('X dugme poziva deleteBooking klikom nakon potvrde', async () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const user = userEvent.setup();
     const mockDelete = vi.fn();
     render(<BookingBar {...baseProps} isHovered={true} deleteBooking={mockDelete} />);
 
     await user.click(screen.getByLabelText(/Obriši rezervaciju/i));
     expect(mockDelete).toHaveBeenCalledWith('bkg-01');
+    confirmSpy.mockRestore();
   });
 
-  it('[BUG-07] desni klik (context menu) pokreće brisanje', () => {
+  it('[BUG-07] desni klik (context menu) pokreće brisanje nakon potvrde', () => {
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const mockDelete = vi.fn();
     render(<BookingBar {...baseProps} deleteBooking={mockDelete} />);
 
     fireEvent.contextMenu(screen.getByText('Marko Petrović').closest('div')!);
     expect(mockDelete).toHaveBeenCalledWith('bkg-01');
+    confirmSpy.mockRestore();
   });
 
   it('mouseDown sa canEdit=true pokreće setDragging', () => {
@@ -609,43 +593,42 @@ describe('App — routing', () => {
     vi.clearAllMocks();
     const auth = vi.mocked(await import('../api/auth'));
     getMe = auth.getMe;
+    const apts = vi.mocked(await import('../api/apartments'));
+    apts.getApartments.mockResolvedValue([]);
+    const bkgs = vi.mocked(await import('../api/bookings'));
+    bkgs.getBookings.mockResolvedValue({ bookings: [] });
   });
 
   it('neautorizovani korisnik vidi /calendar (javni)', async () => {
+    window.history.pushState({}, '', '/');
     getMe.mockResolvedValue(null);
     const { default: App } = await import('../App');
 
     render(<App />);
     await waitFor(() => {
-      expect(screen.queryByText('Učitavanje...')).not.toBeInTheDocument();
+      expect(window.location.pathname).toBe('/calendar');
     });
-    // Treba da vidi kalendar (ili loading kalendara), ne login
-    expect(window.location.pathname).not.toBe('/login');
   });
 
   it('[BUG-08] /admin/requests preusmjerava non-admin na /calendar', async () => {
-    getMe.mockResolvedValue({ user: { id: 'u1', email: 'viewer@test.com', role: 'VIEWER' } });
+    window.history.pushState({}, '', '/admin/requests');
+    getMe.mockResolvedValue({
+      user: { id: 'u1', email: 'viewer@test.com', role: 'VIEWER', createdAt: '' },
+    });
 
     const { default: App } = await import('../App');
-    render(
-      <MemoryRouter initialEntries={['/admin/requests']}>
-        <App />
-      </MemoryRouter>,
-    );
+    render(<App />);
 
     await waitFor(() => {
-      expect(window.location.pathname).not.toBe('/admin/requests');
+      expect(window.location.pathname).toBe('/calendar');
     });
   });
 
   it('/* preusmjerava na /calendar', async () => {
+    window.history.pushState({}, '', '/nepostojeca-ruta');
     getMe.mockResolvedValue(null);
     const { default: App } = await import('../App');
-    render(
-      <MemoryRouter initialEntries={['/nepostojeca-ruta']}>
-        <App />
-      </MemoryRouter>,
-    );
+    render(<App />);
 
     await waitFor(() => {
       expect(window.location.pathname).toBe('/calendar');
@@ -654,16 +637,11 @@ describe('App — routing', () => {
 });
 
 // ---------------------------------------------------------------------------
-// §8  Login — [BUG-01] pogrešan import tipa
+// §8  Login — uvoz i submit forme
 // ---------------------------------------------------------------------------
 
 describe('Login komponenta', () => {
-  // [BUG-01] Login.tsx uvozi `AuthUser` iz `'../types'` što ne postoji.
-  // Ispravno: `'../../../shared/index'` ili `'../types/ui'` (koji ga re-eksportuje).
-  // Ovaj test proverava da li komponenta uopšte može da se uveze i renderuje.
-
   it('[BUG-01] uvozi se bez greške (types import)', async () => {
-    // Ako postoji import greška, ovaj import će baciti izuzetak
     const loginModule = await import('../components/Login').catch((err) => {
       throw new Error(`Login.tsx ima grešku u importu: ${err.message}`);
     });
@@ -680,10 +658,7 @@ describe('Login komponenta', () => {
     expect(screen.getByPlaceholderText(/unesite@email.com/i)).toBeInTheDocument();
   });
 
-  it('[BUG-02] React.SubmitEvent tip — forma se submita bez greške', async () => {
-    // Login.tsx koristi `React.SubmitEvent<HTMLFormElement>` što ne postoji u React tipovima.
-    // Ispravno: `React.FormEvent<HTMLFormElement>`.
-    // Ovaj test verifikuje da submit ne baca TypeError.
+  it('[BUG-02] forma se submita bez greške', async () => {
     const { loginUser } = vi.mocked(await import('../api/auth'));
     loginUser.mockResolvedValue({
       message: 'Uspešna prijava',
@@ -700,7 +675,7 @@ describe('Login komponenta', () => {
 
     const user = userEvent.setup();
     await user.type(screen.getByPlaceholderText(/unesite@email.com/i), 'admin@test.com');
-    await user.type(screen.getByLabelText(/lozinka/i), 'pass123');
+    await user.type(screen.getByPlaceholderText('••••••••'), 'pass123');
     await user.click(screen.getByRole('button', { name: /Prijavi se/i }));
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
@@ -719,12 +694,16 @@ describe('AdminDashboard', () => {
   const mockRequests = [
     {
       id: 'req-1',
+      apartmentId: 'apt-1',
       guest: 'Jovana',
       email: 'j@test.com',
       phone: '064111',
-      startDate: '2026-07-10T00:00:00.000Z',
-      endDate: '2026-07-15T00:00:00.000Z',
-      apartment: { name: 'Apartman 1' },
+      startDate: parseYMDString('2026-07-10'),
+      endDate: parseYMDString('2026-07-15'),
+      status: 'PENDING_APPROVAL' as const,
+      expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      createdAt: new Date().toISOString(),
+      apartment: { id: 'apt-1', name: 'Apartman 1' },
     },
   ];
 
@@ -740,7 +719,11 @@ describe('AdminDashboard', () => {
     getPendingRequests.mockResolvedValue(mockRequests);
     const { AdminDashboard } = await import('../components/AdminDashboard');
 
-    render(<AdminDashboard />);
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>,
+    );
     await waitFor(() => expect(screen.getByText('Jovana')).toBeInTheDocument());
   });
 
@@ -748,18 +731,39 @@ describe('AdminDashboard', () => {
     getPendingRequests.mockResolvedValue([]);
     const { AdminDashboard } = await import('../components/AdminDashboard');
 
-    render(<AdminDashboard />);
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>,
+    );
     await waitFor(() => expect(screen.getByText(/nema novih zahteva/i)).toBeInTheDocument());
   });
 
   it('klik Odobri poziva approveBookingRequest i uklanja iz liste', async () => {
     getPendingRequests.mockResolvedValue(mockRequests);
-    approveBookingRequest.mockResolvedValue({ message: 'Odobren' });
+    approveBookingRequest.mockResolvedValue({
+      message: 'Odobren',
+      booking: {
+        id: 'b-new',
+        apartmentId: 'apt-1',
+        guest: 'Jovana',
+        email: 'j@test.com',
+        startDate: parseYMDString('2026-07-10'),
+        endDate: parseYMDString('2026-07-15'),
+        status: 'CONFIRMED',
+        totalPrice: 400,
+        capacity: 2,
+      },
+    });
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
 
     const { AdminDashboard } = await import('../components/AdminDashboard');
     const user = userEvent.setup();
-    render(<AdminDashboard />);
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => screen.getByText('Odobri ✓'));
     await user.click(screen.getByText('Odobri ✓'));
@@ -776,7 +780,11 @@ describe('AdminDashboard', () => {
 
     const { AdminDashboard } = await import('../components/AdminDashboard');
     const user = userEvent.setup();
-    render(<AdminDashboard />);
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>,
+    );
 
     await waitFor(() => screen.getByText('✕ Odbij'));
     await user.click(screen.getByText('✕ Odbij'));
@@ -790,7 +798,11 @@ describe('AdminDashboard', () => {
     getPendingRequests.mockRejectedValue(new Error('Mrežna greška'));
     const { AdminDashboard } = await import('../components/AdminDashboard');
 
-    render(<AdminDashboard />);
+    render(
+      <MemoryRouter>
+        <AdminDashboard />
+      </MemoryRouter>,
+    );
     await waitFor(() => expect(screen.getByText(/Mrežna greška/i)).toBeInTheDocument());
   });
 });
@@ -830,6 +842,7 @@ describe('useDragDrop', () => {
         originalEnd: parseYMDString('2026-07-03'),
         currentStart: parseYMDString('2026-07-01'),
         currentEnd: parseYMDString('2026-07-03'),
+
         capacity: 2,
       });
     });
@@ -899,7 +912,6 @@ describe('useDragDrop', () => {
       });
     });
 
-    // Pomeramo miš 40px desno (+1 dan) -> [2026-07-02, 2026-07-04) preklapa se sa b-2
     act(() => {
       window.dispatchEvent(new MouseEvent('mousemove', { clientX: 140 }));
     });
@@ -907,7 +919,6 @@ describe('useDragDrop', () => {
     expect(result.current.dragValid).toBe(false);
   });
 
-  // [IZMENA] Zaseban test za mouseup događaj na window (umesto nepostojećeg result.current.handleGlobalMouseUp(280))
   it('handleGlobalMouseUp poziva onBookingUpdate pri pomeranju za 2 dana', async () => {
     const { useDragDrop } = await import('../hooks/useDragDrop');
     const { renderHook, act } = await import('@testing-library/react');
@@ -927,7 +938,6 @@ describe('useDragDrop', () => {
       }),
     );
 
-    // Startujemo drag
     act(() => {
       result.current.startDrag({
         bookingId: 'b1',
@@ -941,7 +951,6 @@ describe('useDragDrop', () => {
       });
     });
 
-    // Puštamo miš 80px desno (= 2 dana pri dayW=40)
     await act(async () => {
       window.dispatchEvent(new MouseEvent('mouseup', { clientX: 280 }));
     });
@@ -978,7 +987,6 @@ describe('useSelectionData', () => {
     const { useSelectionData } = await import('../hooks/useSelectionData');
     const { renderHook } = await import('@testing-library/react');
 
-    // [IZMENA] days je YMDString[] generisan putem addDaysYMD umesto new Date('2026-07-01')
     const baseDay = parseYMDString('2026-07-01');
     const days = Array.from({ length: 10 }, (_, i) => addDaysYMD(baseDay, i));
 
@@ -991,7 +999,6 @@ describe('useSelectionData', () => {
       }),
     );
 
-    // [IZMENA] Poluotvoreni interval [2026-07-03, 2026-07-07) = 6 - 2 = 4 noćenja (bez +1 greške)
     expect(result.current?.totalDays).toBe(4);
     expect(result.current?.startDate).toBe('2026-07-03');
     expect(result.current?.endDate).toBe('2026-07-07');
@@ -1002,7 +1009,6 @@ describe('useSelectionData', () => {
     const { useSelectionData } = await import('../hooks/useSelectionData');
     const { renderHook } = await import('@testing-library/react');
 
-    // [IZMENA] days je YMDString[] generisan putem addDaysYMD umesto new Date('2026-07-01')
     const baseDay = parseYMDString('2026-07-01');
     const days = Array.from({ length: 10 }, (_, i) => addDaysYMD(baseDay, i));
 
@@ -1015,7 +1021,6 @@ describe('useSelectionData', () => {
       }),
     );
 
-    // [IZMENA] Inverted selection vraća isti poluotvoreni interval [2026-07-03, 2026-07-07) = 4 noćenja
     expect(result.current?.totalDays).toBe(4);
     expect(result.current?.startDate).toBe('2026-07-03');
     expect(result.current?.endDate).toBe('2026-07-07');

@@ -6,16 +6,21 @@ import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { loginSchema } from '../validators/auth.validator';
 import { appCache, getCookieOptions } from '../utils/cache';
+import { JWT_SIGN_OPTIONS } from '../middleware/authMiddleware';
 
 // ─── POST /api/auth/login ──────────────────────────────────────────────────────
+// ─── POST /api/auth/login ──────────────────────────────────────────────────────
 export const login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-  logger.debug({ body: { email: req.body?.email } }, '🔐 Login pokušaj');
+  logger.debug('🔐 Login pokušaj');
 
   try {
     const parseResult = loginSchema.safeParse(req.body);
     if (!parseResult.success) {
       const firstError = parseResult.error.issues[0]?.message ?? 'Neispravan unos';
-      logger.warn({ errors: parseResult.error.issues }, '⚠️ Login validacija neuspešna');
+      logger.warn(
+        { fields: parseResult.error.issues.map((i) => i.path.join('.')) },
+        '⚠️ Login validacija neuspešna',
+      );
       res.status(400).json({ error: firstError });
       return;
     }
@@ -24,14 +29,17 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
 
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) {
-      logger.warn({ email }, '⚠️ Login neuspešan — korisnik ne postoji');
+      logger.warn({ reason: 'USER_NOT_FOUND' }, '⚠️ Login neuspešan — pogrešni kredencijali');
       res.status(401).json({ error: 'Pogrešni kredencijali' });
       return;
     }
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
-      logger.warn({ email }, '⚠️ Login neuspešan — pogrešna lozinka');
+      logger.warn(
+        { userId: user.id, reason: 'INVALID_PASSWORD' },
+        '⚠️ Login neuspešan — pogrešni kredencijali',
+      );
       res.status(401).json({ error: 'Pogrešni kredencijali' });
       return;
     }
@@ -40,9 +48,7 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
     const jwtToken = jwt.sign(
       { userId: user.id, role: user.role, tokenVersion: user.tokenVersion },
       env.JWT_SECRET,
-      {
-        expiresIn: 2 * 60 * 60, // 2 sata u sekundama
-      },
+      JWT_SIGN_OPTIONS,
     );
 
     res.cookie('token', jwtToken, {
@@ -53,7 +59,7 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
       maxAge: 2 * 60 * 60 * 1000, // 2 sata u milisekundama
     });
 
-    logger.info({ userId: user.id, email: user.email, role: user.role }, '✅ Uspešna prijava');
+    logger.info({ userId: user.id, role: user.role }, '✅ Uspešna prijava');
     res.json({
       message: 'Uspešna prijava',
       user: { id: user.id, email: user.email, role: user.role },
@@ -63,6 +69,7 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
     next(error); // ← Prosleđuje grešku globalnom handleru
   }
 };
+
 // ─── POST /api/auth/logout ─────────────────────────────────────────────────────
 export const logout = async (req: Request, res: Response, _next: NextFunction): Promise<void> => {
   const userId = req.user?.userId;

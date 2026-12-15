@@ -1,0 +1,661 @@
+﻿=== LOKALNI TESTNI CIKLUS (2026-12-13_22-59-43) ===
+Direktorijum: D:\ZaostrogApp\booking-app
+
+====================================================================
+KOMANDA: npm ci
+====================================================================
+node.exe : npm warn deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+At line:1 char:1
++ & "D:\Node.js/node.exe" "C:\Users\Administrator\AppData\Roaming\npm/n ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm warn deprec... other options.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+added 309 packages, and audited 310 packages in 33s
+
+134 packages are looking for funding
+  run `npm fund` for details
+
+2 vulnerabilities (1 low, 1 critical)
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.
+
+[STATUS: USPEŠNO (ExitCode: 0)]
+
+====================================================================
+KOMANDA: npm ci --prefix backend
+====================================================================
+node.exe : npm warn deprecated rimraf@2.7.1: Rimraf versions prior to v4 are no longer supported
+At line:1 char:1
++ & "D:\Node.js/node.exe" "C:\Users\Administrator\AppData\Roaming\npm/n ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (npm warn deprec...onger supported:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+npm warn deprecated lodash.isequal@4.5.0: This package is deprecated. Use require('node:util').isDeepStrictEqual instead.
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+npm warn deprecated fstream@1.0.12: This package is no longer supported.
+npm warn deprecated uuid@8.3.2: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
+npm warn deprecated glob@10.5.0: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+
+> booking-app-backend@1.0.0 postinstall
+> prisma generate
+
+Loaded Prisma config from prisma.config.ts.
+
+Prisma schema loaded from prisma\schema.prisma.
+
+Γ£ö Generated Prisma Client (v7.10.1) to .\node_modules\@prisma\client in 119ms
+
+Start by importing your Prisma Client (See: https://pris.ly/d/importing-client)
+
+
+
+added 853 packages, and audited 854 packages in 51s
+
+183 packages are looking for funding
+  run `npm fund` for details
+
+32 vulnerabilities (25 moderate, 6 high, 1 critical)
+
+To address issues that do not require attention, run:
+  npm audit fix
+
+To address all issues possible (including breaking changes), run:
+  npm audit fix --force
+
+Some issues need review, and may require choosing
+a different dependency.
+
+Run `npm audit` for details.
+npm notice
+npm notice New minor version of npm available! 11.13.0 -> 11.21.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v11.21.3
+npm notice To update run: npm install -g npm@11.21.3
+npm notice
+
+[STATUS: USPEŠNO (ExitCode: 0)]
+
+====================================================================
+KOMANDA: npm ci --prefix frontend
+====================================================================
+
+added 257 packages, and audited 258 packages in 23s
+
+62 packages are looking for funding
+  run `npm fund` for details
+
+2 vulnerabilities (1 low, 1 critical)
+
+To address all issues, run:
+  npm audit fix
+
+Run `npm audit` for details.
+
+[STATUS: USPEŠNO (ExitCode: 0)]
+
+====================================================================
+KOMANDA: npm run lint
+====================================================================
+
+> booking-app@1.0.0 lint
+> eslint .
+
+
+D:\ZaostrogApp\booking-app\backend\src\cron\backupCreation.ts
+  430:16  warning  'executeSingleFlightBackup' is defined but never used  @typescript-eslint/no-unused-vars
+
+D:\ZaostrogApp\booking-app\backend\src\middleware\authMiddleware.ts
+  125:11  warning  'JWT_SECRET' is assigned a value but never used  @typescript-eslint/no-unused-vars
+  197:11  warning  'JWT_SECRET' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+D:\ZaostrogApp\booking-app\backend\src\validators\apartment.validator.ts
+  2:29  warning  'ymdStringBrand' is defined but never used  @typescript-eslint/no-unused-vars
+
+D:\ZaostrogApp\booking-app\frontend\src\utils\remoteLogger.ts
+   81:11  error    'RemoteLogPayload' is already defined                                                                 no-redeclare
+  172:5   warning  Unexpected console statement. Only these console methods are allowed: warn, error, log, info, assert  no-console
+
+D:\ZaostrogApp\booking-app\shared\validators.ts
+  8:8  warning  'ymdStringBrand' is defined but never used  @typescript-eslint/no-unused-vars
+
+Γ£û 7 problems (1 error, 6 warnings)
+
+
+[STATUS: GREŠKA / PALO (ExitCode: 1)]
+
+====================================================================
+KOMANDA: npm run build
+====================================================================
+
+> booking-app@1.0.0 build
+> cd backend && npm run build && cd ../frontend && npm run build
+
+
+> booking-app-backend@1.0.0 build
+> tsc
+
+
+> booking-app-frontend@1.0.0 build
+> tsc -b && vite build
+
+src/components/Login.tsx(7,31): error TS6307: File 'D:/ZaostrogApp/booking-app/shared/index.ts' is not listed within the file list of project 'D:/ZaostrogApp/booking-app/frontend/tsconfig.app.json'. Projects must list all files or use an 'include' pattern.
+  The file is in the program because:
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/Login.tsx'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingCalendar.tsx'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/types/ui.ts'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useCalendarData.ts'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useCalendarData.ts'
+    Imported via '../../../shared' from file 'D:/ZaostrogApp/booking-app/frontend/src/api/apartments.ts'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/api/bookings.ts'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/calendarActions.ts'
+    Imported via '../../../shared' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useDragDrop.ts'
+    Imported via './index' from file 'D:/ZaostrogApp/booking-app/shared/pricing.ts'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useSelectionData.ts'
+    Imported via '../../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/CalendarToolbar.tsx'
+    Imported via '../../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/CalendarSidebar.tsx'
+    Imported via '../../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/CalendarTimeline.tsx'
+    Imported via '../../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/TimelineRow.tsx'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingModal.tsx'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/AdminDashboard.tsx'
+    Imported via '../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/App.tsx'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/ApartmentRatesManager.tsx'
+    Imported via '../../../shared/index' from file 'D:/ZaostrogApp/booking-app/frontend/src/api/rates.ts'
+    Imported via '../../../shared' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/AdminRatesPage.tsx'
+src/hooks/useDragDrop.ts(7,42): error TS6307: File 'D:/ZaostrogApp/booking-app/shared/pricing.ts' is not listed within the file list of project 'D:/ZaostrogApp/booking-app/frontend/tsconfig.app.json'. Projects must list all files or use an 'include' pattern.
+  The file is in the program because:
+    Imported via '../../../shared/pricing' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useDragDrop.ts'
+    Imported via '../../../shared/pricing' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingPricePreview.tsx'
+../shared/index.ts(22,32): error TS6307: File 'D:/ZaostrogApp/booking-app/shared/dates.ts' is not listed within the file list of project 'D:/ZaostrogApp/booking-app/frontend/tsconfig.app.json'. Projects must list all files or use an 'include' pattern.
+  The file is in the program because:
+    Imported via './dates' from file 'D:/ZaostrogApp/booking-app/shared/index.ts'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingCalendar.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/types/ui.ts'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/api/bookings.ts'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/calendarActions.ts'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useCalendarData.ts'
+    Imported via './dates' from file 'D:/ZaostrogApp/booking-app/shared/pricing.ts'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useDragDrop.ts'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/hooks/useSelectionData.ts'
+    Imported via '../../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/CalendarToolbar.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingBar.tsx'
+    Imported via '../../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/TimelineRow.tsx'
+    Imported via '../../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/calendar/CalendarTimeline.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingModal.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/BookingPricePreview.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/AdminDashboard.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/ApartmentRatesManager.tsx'
+    Imported via '../../../shared/dates' from file 'D:/ZaostrogApp/booking-app/frontend/src/components/VerifyBookingPage.tsx'
+
+[STATUS: GREŠKA / PALO (ExitCode: 2)]
+
+====================================================================
+KOMANDA: npm test --prefix backend
+====================================================================
+
+> booking-app-backend@1.0.0 test
+> dotenv -e .env.test -- prisma db push && dotenv -e .env.test -- jest --runInBand --detectOpenHandles
+
+node.exe : Loaded Prisma config from prisma.config.ts.
+At line:1 char:1
++ & "D:\Node.js/node.exe" "C:\Users\Administrator\AppData\Roaming\npm/n ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Loaded Prisma c...isma.config.ts.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+
+Prisma schema loaded from prisma\schema.prisma.
+Datasource "db": PostgreSQL database "booking_app_test", schema "public" at "localhost:5432"
+
+The database is already in sync with the Prisma schema.
+
+{"level":30,"time":1797199326506,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2rdi0006r0ttq7cygfww","adminId":"cache-admin-id","msg":"Γ¥î Odbijanje zahteva pokrenuto"}
+{"level":30,"time":1797199326644,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rh80007r0ttri99ipfj","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199326735,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rif0008r0tt14jo7zop","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199326885,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rl10009r0ttx0n2b3er","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199326905,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rll000ar0ttnjwwz8p6","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199326922,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rm4000br0ttl6vmfr5v","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199326961,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rq6000cr0tt4f3ja90h","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327035,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rr6000dr0ttgue0naib","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327053,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199327070,"pid":29484,"hostname":"DESKTOP-27TFO05","rateId":"cmxme2rsx000er0tt5ic28559","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"≡ƒùæ∩╕Å Sezonska cena uspe┼íno obrisana"}
+{"level":30,"time":1797199327085,"pid":29484,"hostname":"DESKTOP-27TFO05","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à getApartmentById ΓÇö prona─æen i isporu─ìen"}
+{"level":30,"time":1797199327097,"pid":29484,"hostname":"DESKTOP-27TFO05","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à getApartmentById ΓÇö prona─æen i isporu─ìen"}
+{"level":30,"time":1797199327119,"pid":29484,"hostname":"DESKTOP-27TFO05","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à Apartman a┼╛uriran"}
+{"level":30,"time":1797199327130,"pid":29484,"hostname":"DESKTOP-27TFO05","adminId":"cache-admin-id","msg":"≡ƒÆ░ Poku┼íaj unosa novog sezonskog cenovnika"}
+{"level":30,"time":1797199327139,"pid":29484,"hostname":"DESKTOP-27TFO05","rateId":"cmxme2rvl000fr0ttm0lz162s","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à Sezonski cenovnik uspe┼íno sa─ìuvan"}
+{"level":30,"time":1797199327152,"pid":29484,"hostname":"DESKTOP-27TFO05","apartmentId":"cmxme2r540000r0ttv1317k9m","count":2,"msg":"≡ƒöì getApartmentRates ΓÇô cene uspe┼íno u─ìitane"}
+{"level":30,"time":1797199327174,"pid":29484,"hostname":"DESKTOP-27TFO05","rateId":"cmxme2rvl000fr0ttm0lz162s","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"≡ƒùæ∩╕Å Sezonska cena uspe┼íno obrisana"}
+{"level":30,"time":1797199327291,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2rze000jr0ttq9hn8bfu","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327359,"pid":29484,"hostname":"DESKTOP-27TFO05","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à getApartmentById ΓÇö prona─æen i isporu─ìen"}
+{"level":30,"time":1797199327375,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2s12000kr0ttfcrflfr7","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327400,"pid":29484,"hostname":"DESKTOP-27TFO05","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à getApartmentById ΓÇö prona─æen i isporu─ìen"}
+{"level":30,"time":1797199327487,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2s4c000or0tt6jll82zk","msg":"Γ£à Rezervacija uspe┼íno a┼╛urirana unutar transakcije"}
+{"level":30,"time":1797199327507,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2s4c000or0tt6jll82zk","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327581,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2s6e000pr0ttjbcai38i","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327599,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2s6w000qr0ttr6ubosn3","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327749,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2sbg000sr0ttvus8cixl","adminId":"cache-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199327828,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2sdu000vr0ttx6kssdkj","msg":"≡ƒÜÇ Zahtev uspe┼íno potvr─æen (POST) i preba─ìen u PENDING_APPROVAL"}
+{"level":30,"time":1797199328015,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2sj1000wr0ttb441e9y1","msg":"≡ƒÜÇ Zahtev uspe┼íno potvr─æen (POST) i preba─ìen u PENDING_APPROVAL"}
+{"level":30,"time":1797199328086,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2sl10011r0ttz9xj64ty","msg":"≡ƒÜÇ Zahtev uspe┼íno potvr─æen (POST) i preba─ìen u PENDING_APPROVAL"}
+{"level":30,"time":1797199328115,"pid":29484,"hostname":"DESKTOP-27TFO05","adminId":"cache-admin-id","msg":"≡ƒÆ░ Poku┼íaj unosa novog sezonskog cenovnika"}
+{"level":30,"time":1797199328117,"pid":29484,"hostname":"DESKTOP-27TFO05","adminId":"cache-admin-id","msg":"≡ƒÆ░ Poku┼íaj unosa novog sezonskog cenovnika"}
+{"level":30,"time":1797199328129,"pid":29484,"hostname":"DESKTOP-27TFO05","rateId":"cmxme2sn00013r0ttfykfmn59","apartmentId":"cmxme2r540000r0ttv1317k9m","msg":"Γ£à Sezonski cenovnik uspe┼íno sa─ìuvan"}
+{"level":30,"time":1797199328385,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328388,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328392,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328395,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328400,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328404,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328407,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328410,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328419,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328423,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328429,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328457,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328461,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328470,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328473,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328476,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328479,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328481,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328484,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328487,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328490,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328493,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328495,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328498,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328501,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328505,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328508,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328582,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328585,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328589,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328591,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328594,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328597,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328600,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328611,"pid":29484,"hostname":"DESKTOP-27TFO05","count":1,"msg":"Γ£à getApartments ΓÇö u─ìitano"}
+{"level":30,"time":1797199328635,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 0"}
+{"level":30,"time":1797199328644,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 1"}
+{"level":30,"time":1797199328652,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 2"}
+{"level":30,"time":1797199328662,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 3"}
+{"level":30,"time":1797199328670,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 4"}
+{"level":30,"time":1797199328680,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 5"}
+{"level":30,"time":1797199328689,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 6"}
+{"level":30,"time":1797199328698,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 7"}
+{"level":30,"time":1797199328707,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 8"}
+{"level":30,"time":1797199328715,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 9"}
+{"level":30,"time":1797199328725,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 10"}
+{"level":30,"time":1797199328734,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 11"}
+{"level":30,"time":1797199328743,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 12"}
+{"level":30,"time":1797199328753,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 13"}
+{"level":30,"time":1797199328761,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 14"}
+{"level":30,"time":1797199328769,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 15"}
+{"level":30,"time":1797199328778,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 16"}
+{"level":30,"time":1797199328785,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 17"}
+{"level":30,"time":1797199328795,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 18"}
+{"level":30,"time":1797199328804,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 19"}
+{"level":30,"time":1797199328812,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 20"}
+{"level":30,"time":1797199328820,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 21"}
+{"level":30,"time":1797199328828,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 22"}
+{"level":30,"time":1797199328837,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 23"}
+{"level":30,"time":1797199328845,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 24"}
+{"level":30,"time":1797199328853,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 25"}
+{"level":30,"time":1797199328862,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 26"}
+{"level":30,"time":1797199328871,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 27"}
+{"level":30,"time":1797199328882,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 28"}
+{"level":30,"time":1797199328895,"pid":29484,"hostname":"DESKTOP-27TFO05","frontend":true,"url":"Nije prosle─æen URL","details":{},"msg":"Γä╣∩╕Å Frontend Info: Test log 29"}
+{"level":40,"time":1797199328934,"pid":29484,"hostname":"DESKTOP-27TFO05","keyId":"Korisnik ID: user-1","path":"/api/ping","windowMs":60000,"msg":"ΓÜá∩╕Å Rate limit prag je probijen! Blokiranje mre┼╛nog zahteva."}
+{"level":40,"time":1797199329066,"pid":29484,"hostname":"DESKTOP-27TFO05","method":"POST","path":"/api/bookings","origin":"https://evil-site.example","referer":null,"ip":"127.0.0.1","msg":"≡ƒÜ¿ SEC-06 CSRF GUARD: Blokirana mutacija sa neovla┼í─çenog ili nedostaju─çeg Origin/Referer zaglavlja!"}
+{"level":40,"time":1797199329075,"pid":29484,"hostname":"DESKTOP-27TFO05","method":"POST","path":"/api/bookings","origin":null,"referer":null,"ip":"127.0.0.1","msg":"≡ƒÜ¿ SEC-06 CSRF GUARD: Blokirana mutacija sa neovla┼í─çenog ili nedostaju─çeg Origin/Referer zaglavlja!"}
+{"level":40,"time":1797199329179,"pid":29484,"hostname":"DESKTOP-27TFO05","msg":"ΓÜá∩╕Å requireAuth ΓÇö Neispravan, istekao ili malformiran JWT token"}
+{"level":30,"time":1797199333100,"pid":29484,"hostname":"DESKTOP-27TFO05","trigger":"sec11_test","msg":"ΓÅ░ Pokre─çem ┼íifrovani bekap sistem (JSON + Excel)..."}
+  console.log
+    ≡ƒôé Bezbedan bekap direktorijum ve─ç postoji na putanji: [Function: getBackupDir]
+
+      at initializeBackupDirectory (src/cron/backupCreation.ts:23:13)
+
+{"level":30,"time":1797199333136,"pid":29484,"hostname":"DESKTOP-27TFO05","totalProcessed":14,"msg":"Γ£à Excel tabela uspe┼íno generisana, zapo─ìinjem prenos ka klijentu..."}
+{"level":30,"time":1797199333179,"pid":29484,"hostname":"DESKTOP-27TFO05","jsonPath":"D:\\booking_app_secure_backups\\backup_2026-12-13T22-02-13-176Z.json.enc","excelPath":"D:\\booking_app_secure_backups\\backup_2026-12-13T22-02-13-176Z.xlsx.enc","msg":"Γ£à ┼áifrovani bekap fajlovi uspe┼íno upisani na disk"}
+{"level":30,"time":1797199333247,"pid":29484,"hostname":"DESKTOP-27TFO05","trigger":"burst_mutation_9","msg":"ΓÅ░ Pokre─çem ┼íifrovani bekap sistem (JSON + Excel)..."}
+  console.log
+    ≡ƒôé Bezbedan bekap direktorijum ve─ç postoji na putanji: [Function: getBackupDir]
+
+      at initializeBackupDirectory (src/cron/backupCreation.ts:23:13)
+
+{"level":30,"time":1797199333262,"pid":29484,"hostname":"DESKTOP-27TFO05","totalProcessed":14,"msg":"Γ£à Excel tabela uspe┼íno generisana, zapo─ìinjem prenos ka klijentu..."}
+{"level":30,"time":1797199333278,"pid":29484,"hostname":"DESKTOP-27TFO05","jsonPath":"D:\\booking_app_secure_backups\\backup_2026-12-13T22-02-13-277Z.json.enc","excelPath":"D:\\booking_app_secure_backups\\backup_2026-12-13T22-02-13-277Z.xlsx.enc","msg":"Γ£à ┼áifrovani bekap fajlovi uspe┼íno upisani na disk"}
+FAIL src/tests/cache-invalidation.test.ts (16.634 s)
+  ΓêÜ C05a ΓÇö GET /api/bookings vra─ça { bookings: [...], nextCursor: null } iz baze i upisuje isti envelope u ke┼í (91 ms)
+  ΓêÜ C05b ΓÇö GET /api/bookings pravilno lista kroz stranice koriste─çi limit=2 i nextCursor (186 ms)
+  ΓêÜ C05c ΓÇö PATCH /api/bookings/:id sa { status: "CONFIRMED" } vra─ça 409 ako je stari termin u me─æuvremenu zauzet (112 ms)
+  ΓêÜ C09 ΓÇö GET /api/apartments/:id/rates vra─ça identi─ìan { rates: [...] } format na Cache MISS i Cache HIT (54 ms)
+  ΓêÜ C21 ΓÇö POST /api/bookings i POST /api/bookings/requests prihvataju email sa razmacima i normalizuju ga (62 ms)
+  ΓêÜ C26 ΓÇö Razdvaja limite po userId-ju za ulogovane korisnike sa iste IP adrese (38 ms)
+  Ke┼í: PENDING_REQUESTS invalidacija posle approve
+    ΓêÜ C01 ΓÇö GET /requests/pending puni ke┼í, approve ga mora obrisati (181 ms)
+    ΓêÜ C02 ΓÇö GET /requests/pending posle approve prikazuje a┼╛uriranu listu (bez odobrenog) (60 ms)
+    ΓêÜ C02a ΓÇö POST /requests/approve odbija payload ako sadr┼╛i nedozvoljena polja (guest, email) (29 ms)
+    ΓêÜ C03 ΓÇö Reject ispravno ─ìisti ke┼í (kontrolna provera ΓÇö ovo ve─ç radi) (35 ms)
+  Ke┼í: Booking invalidacija posle mutacija
+    ΓêÜ C04 ΓÇö CREATE booking bri┼íe booking ke┼í (108 ms)
+    ΓêÜ C05 ΓÇö DELETE booking bri┼íe booking ke┼í (20 ms)
+  Ke┼í: Apartment invalidacija posle izmena
+    ΓêÜ C06 ΓÇö DELETE sezonske stope bri┼íe apartment ke┼í (35 ms)
+    ΓêÜ C08 ΓÇö UPDATE apartmana bri┼íe :auth i :anon varijante (50 ms)
+  ≡ƒ¢í∩╕Å API-07: Soft-deleted apartman vra─ça 404 na svim write rutama
+    ΓêÜ C10 ΓÇö POST /api/bookings (direktna admin rezervacija) vra─ça 404 za soft-deleted apartman (14 ms)
+    ΓêÜ C11 ΓÇö POST /api/bookings/requests (zahtev gosta) vra─ça 404 za soft-deleted apartman (16 ms)
+    ΓêÜ C12 ΓÇö GET /api/bookings/verify i POST /api/bookings/requests/approve vra─çaju 404 ako je apartman u me─æuvremenu obrisan (35 ms)
+  ≡ƒ¢í∩╕Å API-09: Javni pristup ignori┼íe ?status=CANCELLED
+    ΓêÜ C13 ΓÇö Anonimni GET /api/bookings?status=CANCELLED ne vra─ça CANCELLED zapise, dok ih ulogovani korisnik vidi (60 ms)
+  ≡ƒ¢í∩╕Å API-10: Izolacija PII podataka za ulogu VIEWER
+    ΓêÜ C14 ΓÇö VIEWER dobija maskirane podatke gostiju i nema pristup CANCELLED rezervacijama (58 ms)
+  ≡ƒ¢í∩╕Å API-11: Pravi optionalAuth middleware na GET /api/apartments/:id
+    ├ù C15 ΓÇö Sa pravim JWT kola─ìi─çem (TEST_ADMIN_TOKEN) vra─ça puno ime gosta, a bez kola─ìi─ça vra─ça "Zauzeto" (33 ms)
+  ≡ƒ¢í∩╕Å API-12: Transfer apartmana (apartmentId) i email notifikacija (notifyGuest)
+    ΓêÜ C16 ΓÇö PATCH /api/bookings/:id sa { apartmentId, notifyGuest: true } preme┼íta rezervaciju, prera─ìunava cenu i ┼íalje email (71 ms)
+    ΓêÜ C17 ΓÇö PATCH /api/bookings/:id sa apartmentId vra─ça 409 ako je termin na ciljnom apartmanu zauzet (92 ms)
+  ≡ƒ¢í∩╕Å API-13: PATCH sa status: CANCELLED pokre─çe isti cancellation email tok kao DELETE
+    ΓêÜ C18 ΓÇö PATCH /api/bookings/:id sa { status: "CANCELLED" } otkazuje rezervaciju i ┼íalje email ta─ìno jednom (50 ms)
+  ≡ƒ¢í∩╕Å API-14: Validacija trim() pre min(2) odbija beline ("   ")
+    ΓêÜ C19 ΓÇö POST /api/apartments odbija name sastavljen samo od razmaka sa 400 Bad Request (10 ms)
+    ΓêÜ C20 ΓÇö POST /api/bookings i POST /api/bookings/requests odbijaju guest sastavljen samo od razmaka sa 400 (20 ms)
+  ≡ƒ¢í∩╕Å API-16: GET preview bez sporednih efekata i atomska POST verifikacija
+    ΓêÜ C22 ΓÇö GET /api/bookings/verify vra─ça pregled zahteva bez promene statusa u bazi i bez slanja emaila adminu (34 ms)
+    ΓêÜ C23 ΓÇö Race condition: dva paralelna POST /api/bookings/verify poziva -> samo jedan 200, drugi 409, admin dobija samo 1 email (187 ms)
+  ≡ƒ¢í∩╕Å API-17: Paralelna verifikacija i zaklju─ìavanje reda (FOR UPDATE)
+    ΓêÜ C22 ΓÇö Spre─ìava duplu potvrdu istog tokena pri paralelnim POST /api/bookings/verify pozivima (56 ms)
+    ΓêÜ C23 ΓÇö Po┼ítuje MAX_PENDING_PER_SLOT (5) pri paralelnim verifikacijama za isti termin (70 ms)
+  ≡ƒ¢í∩╕Å API-18: Paralelni upis sezonskih cena (FOR UPDATE + EXCLUDE constraint)
+    ΓêÜ C24 ΓÇö Spre─ìava preklapanje cenovnika pri dva istovremena POST /api/apartments/rates zahteva (39 ms)
+  ≡ƒ¢í∩╕Å SEC-01: Izolacija rate limitera za /api/logs od ostatka API-ja
+    ΓêÜ C25 ΓÇö Vi┼íe od 30 zahteva na /api/apartments u minuti NE aktivira logLimiter (429), dok /api/logs blokira 31. zahtev (763 ms)
+  ≡ƒ¢í∩╕Å SEC-03: Kombinovani IP + email login rate limiter
+    ΓêÜ C27 ΓÇö Blokira 6. neuspe┼ínu prijavu za isti email sa iste IP adrese (429), bez zaklju─ìavanja drugih naloga (63 ms)
+  ≡ƒ¢í∩╕Å SEC-04: Za┼ítita od Host Header Injection u HTTPS redirect-u
+    ΓêÜ C28 ΓÇö Ignori┼íe la┼╛ni Host: attacker.example i preusmerava na kanonski BACKEND_URL (11 ms)
+  ≡ƒ¢í∩╕Å SEC-05: Produkcijska CORS polisa bez dev origina i bez blokade ne-browser zahteva
+    ΓêÜ C29 ΓÇö Odbija http://localhost:5173 u produkciji, prihvata kanonski FRONTEND_URL i zahteve bez Origin-a (38 ms)
+  ≡ƒ¢í∩╕Å SEC-06: CSRF Origin/Referer za┼ítita za cookie autentikaciju
+    ΓêÜ C30 ΓÇö Blokira POST sa auth kola─ìi─çem ako Origin nedostaje ili je sa tu─æeg domena (403), a dozvoljava kanonski FRONTEND_URL (37 ms)
+  ≡ƒ¢í∩╕Å SEC-07: Pouzdan server-side opoziv tokena pri logout-u
+    ├ù C31 ΓÇö Vra─ça 503 ako DB update za tokenVersion padne, a nakon uspe┼ínog logout-a stari JWT biva odbijen sa 401 (89 ms)
+  ≡ƒ¢í∩╕Å SEC-10: Pino redaction za PII i osetljiva polja
+    ΓêÜ C32 ΓÇö Redaktuje email, phone, guest, password i token u log izlazima, a zadr┼╛ava ID-jeve (3 ms)
+  ≡ƒ¢í∩╕Å SEC-11: ┼áifrovanje bekapa (AES-256-GCM) i izostavljanje emailToken-a
+    ΓêÜ C33 ΓÇö ┼áifruje bekap payload, detektuje izmenu bajtova i ne sadr┼╛i emailToken u izvozu (3997 ms)
+  ≡ƒ¢í∩╕Å SEC-12: Single-flight + debounce za┼ítita bekapa od paralelnog optere─çenja
+    ΓêÜ C34 ΓÇö Spaja 10 brzih uzastopnih izmena u jedan jedini stvarni bekap ciklus (262 ms)
+  ≡ƒ¢í∩╕Å SEC-14: Za┼ítita od Log Poisoning-a i dubokih payload-a na POST /api/logs
+    ΓêÜ C35 ΓÇö Neutralizuje CRLF (\r\n), uklanja query tokene iz URL-a i skra─çuje duboke errorDetails objekte (11 ms)
+
+  ΓùÅ ≡ƒ¢í∩╕Å API-11: Pravi optionalAuth middleware na GET /api/apartments/:id ΓÇ║ C15 ΓÇö Sa pravim JWT kola─ìi─çem (TEST_ADMIN_TOKEN) vra─ça puno ime gosta, a bez kola─ìi─ça vra─ça "Zauzeto"
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "Pravi Admin Vidi Ime"
+    Received: "Zauzeto"
+
+    [0m [90m 772 |[39m     )[33m;[39m
+     [90m 773 |[39m     expect(adminBooking)[33m.[39mtoBeDefined()[33m;[39m
+    [31m[1m>[22m[39m[90m 774 |[39m     expect(adminBooking[33m.[39mguest)[33m.[39mtoBe([32m'Pravi Admin Vidi Ime'[39m)[33m;[39m
+     [90m     |[39m                                [31m[1m^[22m[39m
+     [90m 775 |[39m   })[33m;[39m
+     [90m 776 |[39m })[33m;[39m
+     [90m 777 |[39m [90m// =============================================================================[39m[0m
+
+      at Object.<anonymous> (src/tests/cache-invalidation.test.ts:774:32)
+
+  ΓùÅ ≡ƒ¢í∩╕Å SEC-07: Pouzdan server-side opoziv tokena pri logout-u ΓÇ║ C31 ΓÇö Vra─ça 503 ako DB update za tokenVersion padne, a nakon uspe┼ínog logout-a stari JWT biva odbijen sa 401
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 503
+    Received: 401
+
+    [0m [90m 1564 |[39m       [33m.[39mpost([32m'/api/auth/logout'[39m)
+     [90m 1565 |[39m       [33m.[39m[36mset[39m([32m'Cookie'[39m[33m,[39m [[32m`token=${signedToken}`[39m])[33m;[39m
+    [31m[1m>[22m[39m[90m 1566 |[39m     expect(failedLogoutRes[33m.[39mstatus)[33m.[39mtoBe([35m503[39m)[33m;[39m
+     [90m      |[39m                                    [31m[1m^[22m[39m
+     [90m 1567 |[39m     updateSpy[33m.[39mmockRestore()[33m;[39m
+     [90m 1568 |[39m
+     [90m 1569 |[39m     [90m// 3. Pravi logout uspeva (200) i uve─çava tokenVersion u bazi[39m[0m
+
+      at Object.<anonymous> (src/tests/cache-invalidation.test.ts:1566:36)
+
+{"level":30,"time":1797199334874,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2xtd0004r0ttnc3ar9fz","msg":"≡ƒÜÇ Zahtev uspe┼íno potvr─æen (POST) i preba─ìen u PENDING_APPROVAL"}
+{"level":30,"time":1797199335015,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2xy80007r0tt4ccplhrf","adminId":"test-admin-id","msg":"Γ¥î Odbijanje zahteva pokrenuto"}
+{"level":30,"time":1797199335082,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2xzq0008r0tt19ih1rdi","adminId":"test-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199335150,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2y1b000ar0tt4wu3jhg9","adminId":"test-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199335166,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2y1b000ar0tt4wu3jhg9","adminId":"test-admin-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199335182,"pid":29484,"hostname":"DESKTOP-27TFO05","msg":"≡ƒ¢æ Primljen signal SIGTERM ΓÇö zapo─ìinjem uredno ga┼íenje (Graceful Shutdown)..."}
+{"level":30,"time":1797199335182,"pid":29484,"hostname":"DESKTOP-27TFO05","msg":"Γ£à HTTP server zatvoren ΓÇö svi aktivni zahtevi su zavr┼íeni."}
+{"level":30,"time":1797199335182,"pid":29484,"hostname":"DESKTOP-27TFO05","msg":"Γ£à Konekcije ka bazi podataka su uredno zatvorene."}
+{"level":30,"time":1797199335184,"pid":29484,"hostname":"DESKTOP-27TFO05","msg":"≡ƒ¢æ Primljen signal SIGTERM ΓÇö zapo─ìinjem uredno ga┼íenje (Graceful Shutdown)..."}
+{"level":30,"time":1797199335184,"pid":29484,"hostname":"DESKTOP-27TFO05","msg":"Γ£à HTTP server zatvoren ΓÇö svi aktivni zahtevi su zavr┼íeni."}
+{"level":50,"time":1797199335184,"pid":29484,"hostname":"DESKTOP-27TFO05","err":{"type":"Error","message":"DB disconnect error","stack":"Error: DB disconnect error\n    at D:\\ZaostrogApp\\booking-app\\backend\\src\\tests\\bookings.test.ts:451:13\n    at D:\\ZaostrogApp\\booking-app\\backend\\node_modules\\jest-mock\\build\\index.js:370:39\n    at D:\\ZaostrogApp\\booking-app\\backend\\node_modules\\jest-mock\\build\\index.js:377:13\n    at mockConstructor (D:\\ZaostrogApp\\booking-app\\backend\\node_modules\\jest-mock\\build\\index.js:116:19)\n    at D:\\ZaostrogApp\\booking-app\\backend\\src\\server.ts:232:13\n    at processTicksAndRejections (node:internal/process/task_queues:104:5)\n    at async Promise.all (index 0)\n    at Object.<anonymous> (D:\\ZaostrogApp\\booking-app\\backend\\src\\tests\\bookings.test.ts:461:5)"},"msg":"Γ¥î Gre┼íka prilikom urednog ga┼íenja servera"}
+  console.log
+    prisma:error 
+    Invalid `prisma.booking.create()` invocation in
+    D:\ZaostrogApp\booking-app\backend\src\tests\bookings.test.ts:524:28
+    
+      521 
+      522 let caughtError: unknown;
+      523 try {
+    ΓåÆ 524   await prisma.booking.create(
+    Database error. Code: `23P01`. Message: `conflicting key value violates exclusion constraint "Booking_no_overlapping_confirmed_dates"`
+
+      at Object.Vu (node_modules/@prisma/internals/src/logger.ts:13:11)
+
+  console.log
+    prisma:error 
+    Invalid `prisma.apartmentRate.create()` invocation in
+    D:\ZaostrogApp\booking-app\backend\src\tests\bookings.test.ts:591:34
+    
+      588 
+      589 let caughtError: unknown;
+      590 try {
+    ΓåÆ 591   await prisma.apartmentRate.create(
+    Database error. Code: `23P01`. Message: `conflicting key value violates exclusion constraint "ApartmentRate_no_overlapping_dates_per_capacity"`
+
+      at Object.Vu (node_modules/@prisma/internals/src/logger.ts:13:11)
+
+PASS src/tests/bookings.test.ts
+  ≡ƒôà Direktno kreiranje rezervacija (Admin)
+    ΓêÜ T01 ΓÇö Odbija rezervaciju ako su datumi u pogre┼ínom redosledu (24 ms)
+    ΓêÜ T02 ΓÇö Odbija rezervaciju ako email nije prosle─æen (11 ms)
+    ΓêÜ T03 ΓÇö Kreira rezervaciju i odbija preklapaju─çu rezervaciju (50 ms)
+    ΓêÜ T04 ΓÇö Race condition: samo jedna od dve istovremene rezervacije prolazi (73 ms)
+    ΓêÜ T05 ΓÇö Odbija rezervaciju koja prelazi MAX_BOOKING_DAYS (90 dana) (11 ms)
+  ≡ƒô¼ Zahtevi gostiju (ReservationRequest)
+    ΓêÜ T06 ΓÇö Gost ┼íalje zahtev (PENDING_EMAIL), zatim potvr─æuje preko POST /verify (PENDING_APPROVAL) (59 ms)
+    ΓêÜ T07 ΓÇö Gost ne mo┼╛e poslati zahtev za zauzet termin (potvr─æena rezervacija) (37 ms)
+    ΓêÜ T08 ΓÇö Admin vidi listu pending zahteva (20 ms)
+    ΓêÜ T09 ΓÇö Admin mo┼╛e odobriti zahtev (konvertuje u Booking) (33 ms)
+    ΓêÜ T10 ΓÇö Admin ne mo┼╛e odobriti isti zahtev dva puta (36 ms)
+    ΓêÜ T11 ΓÇö Admin mo┼╛e odbiti zahtev i gost dobija email (26 ms)
+  ≡ƒöÆ Validacija i edge cases
+    ΓêÜ T12 ΓÇö Odbija nepostoje─çi apartmanId (15 ms)
+    ΓêÜ T13 ΓÇö Soft delete: otkazana rezervacija ne uti─ìe na kalendar (59 ms)
+    ΓêÜ T14 ΓÇö Idempotentni soft delete: ponovljeni DELETE vra─ça 200 bez duplog slanja mejla (API-13) (64 ms)
+    ΓêÜ T15 ΓÇö Gost ne mo┼╛e poslati zahtev sa neispravnim emailom (10 ms)
+  ≡ƒ¢æ Graceful Shutdown (DEP-06)
+    ΓêÜ T16 ΓÇö Zatvara HTTP server PRE zatvaranja baze i izlazi sa kodom 0 (2 ms)
+    ΓêÜ T17 ΓÇö Ignori┼íe duple signale i izlazi sa kodom 1 ako ga┼íenje baze padne (2 ms)
+  ≡ƒ¢í∩╕Å Baza podataka ΓÇö PostgreSQL EXCLUDE constraint (23P01)
+    ΓêÜ T18 ΓÇö Direktno bacanje PostgreSQL gre┼íke 23P01 pri upisu preklapaju─çe CONFIRMED rezervacije (17 ms)
+    ΓêÜ T19 ΓÇö Dozvoljava susednu rezervaciju (check-out = check-in) i otkazanu (CANCELLED) rezervaciju (8 ms)
+    ΓêÜ T20 ΓÇö Direktno bacanje gre┼íke 23P01 pri preklapanju sezonskih cena za isti kapacitet (10 ms)
+
+{"level":30,"time":1797199336029,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2ypd0003r0tt976mwf0u","msg":"≡ƒÜÇ Zahtev uspe┼íno potvr─æen (POST) i preba─ìen u PENDING_APPROVAL"}
+{"level":30,"time":1797199336164,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2yu60007r0ttztc1ui4g","adminId":"admin-test-id","msg":"Γ¥î Odbijanje zahteva pokrenuto"}
+{"level":30,"time":1797199336184,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2yu60007r0ttztc1ui4g","adminId":"admin-test-id","msg":"Γ¥î Odbijanje zahteva pokrenuto"}
+{"level":30,"time":1797199336263,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2ywl0009r0tt3winrz0h","adminId":"admin-test-id","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+PASS src/tests/full-booking-flow.test.ts
+  ≡ƒô¼ Faza 1 ΓÇö Kreiranje zahteva gosta
+    ΓêÜ T01 ΓÇö Prihvata validan zahtev i vra─ça requestId (87 ms)
+    ΓêÜ T02 ΓÇö Odbija zahtev sa nevalidnim emailom (11 ms)
+    ΓêÜ T03 ΓÇö Odbija zahtev sa datumom u pro┼ílosti (10 ms)
+    ΓêÜ T04 ΓÇö Odbija zahtev du┼╛i od MAX_BOOKING_DAYS (13 ms)
+  Γ£à Faza 2 ΓÇö Email verifikacija (API-16)
+    ΓêÜ T05 ΓÇö GET /verify vra─ça preview bez promene stanja, a POST /verify prebacuje zahtev u PENDING_APPROVAL (60 ms)
+    ΓêÜ T06 ΓÇö Iskori┼í─çeni token vra─ça 404 gre┼íku (16 ms)
+    ΓêÜ T07 ΓÇö Istekli token vra─ça 410 gre┼íku (22 ms)
+    ΓêÜ T08 ΓÇö Nedostaju─çi token vra─ça 400 (21 ms)
+  Γ£à Faza 3 ΓÇö Admin odobrava zahtev
+    ΓêÜ T09 ΓÇö Admin odobrava i kreira rezervaciju (31 ms)
+    ΓêÜ T10 ΓÇö Dvostruko odobravanje istog zahteva vra─ça 404 (11 ms)
+  Γ¥î Faza 4 ΓÇö Admin odbija zahtev
+    ΓêÜ T11 ΓÇö Admin odbija zahtev, gost dobija email (20 ms)
+    ΓêÜ T12 ΓÇö Odbijanje ve─ç odbijenog zahteva vra─ça 404 (13 ms)
+  ≡ƒôà Direktna admin rezervacija
+    ΓêÜ T13 ΓÇö Admin kreira direktnu rezervaciju (23 ms)
+    ΓêÜ T14 ΓÇö Konflikt termina vra─ça 409 (16 ms)
+    ΓêÜ T15 ΓÇö Soft delete menja status u CANCELLED (38 ms)
+  ≡ƒöÆ GDPR ΓÇö Javni pristup bez auth
+    ΓêÜ T16 ΓÇö GET /api/bookings bez auth sakrije PII podatke gosta (15 ms)
+  ≡ƒôà Datum validacija
+    ΓêÜ T17 ΓÇö Odbija rezervaciju sa end <= start (9 ms)
+    ΓêÜ T18 ΓÇö Odbija rezervaciju sa nevalidnim YYYY-MM-DD formatom (9 ms)
+
+{"level":30,"time":1797199336833,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2zcc0003r0ttw5cf7hse","msg":"≡ƒÜÇ Zahtev uspe┼íno potvr─æen (POST) i preba─ìen u PENDING_APPROVAL"}
+{"level":30,"time":1797199336898,"pid":29484,"hostname":"DESKTOP-27TFO05","bookingId":"cmxme2zec0006r0ttlly3f6n5","adminId":"a","msg":"≡ƒùæ∩╕Å Rezervacija otkazana (DELETE)"}
+{"level":30,"time":1797199336910,"pid":29484,"hostname":"DESKTOP-27TFO05","requestId":"cmxme2zew0007r0ttrkr3fxe9","adminId":"a","msg":"Γ¥î Odbijanje zahteva pokrenuto"}
+PASS src/tests/email-notifications.test.ts
+  ≡ƒôº Email notifikacije
+    ΓêÜ E01 ΓÇö sendRequestReceivedToGuest pozvan pri kreiranju zahteva sa linkom ka /verify (36 ms)
+    ΓêÜ E02 ΓÇö sendNewRequestToAdmin pozvan pri POST email verifikaciji (API-16) (27 ms)
+    ΓêÜ E03 ΓÇö sendBookingConfirmation pozvan pri odobravanju zahteva (44 ms)
+    ΓêÜ E04 ΓÇö sendBookingCancellation pozvan pri soft-delete (20 ms)
+    ΓêÜ E05 ΓÇö sendRequestRejectedToGuest pozvan pri odbijanju zahteva (20 ms)
+
+PASS src/tests/env.unit.test.ts
+  ΓêÜ ENV-09 (SEC-08) ΓÇö Pada ako je zadat INSTANCE_MODE=multi bez REDIS_URL (1 ms)
+  ΓêÜ ENV-10 (SEC-08) ΓÇö Prihvata INSTANCE_MODE=multi kada je zadat validan REDIS_URL (1 ms)
+  ΓêÜ ENV-11 (SEC-13) ΓÇö Pada u produkciji ako nedostaje BACKUP_DIR ili ako je putanja relativna (2 ms)
+  ΓêÜ ENV-12 (SEC-13) ΓÇö Odbija BACKUP_DIR ako se nalazi unutar direktorijuma aplikacije (web-root) (1 ms)
+  ΓÜÖ∩╕Å env.ts ΓÇö Validacija environment varijabli (DEP-05)
+    Development i Test re┼╛im (fallback vrednosti)
+      ΓêÜ ENV-01 ΓÇö Postavlja localhost fallback vrednosti u development re┼╛imu kada URL-ovi nisu definisani (2 ms)
+      ΓêÜ ENV-02 ΓÇö Prilago─æava fallback BACKEND_URL ako je zadat custom PORT (1 ms)
+      ΓêÜ ENV-03 ΓÇö Uklanja trailing slash sa URL-ova (1 ms)
+    Production re┼╛im (stroga bezbednosna pravila)
+      ΓêÜ ENV-04 ΓÇö Prihvata validne HTTPS produkcijske URL-ove (1 ms)
+      ΓêÜ ENV-05 ΓÇö Pada ako u produkciji nedostaju BACKEND_URL ili FRONTEND_URL (4 ms)
+      ΓêÜ ENV-06 ΓÇö Pada ako BACKEND_URL u produkciji koristi HTTP umesto HTTPS (1 ms)
+      ΓêÜ ENV-07 ΓÇö Pada ako FRONTEND_URL u produkciji koristi HTTP umesto HTTPS (1 ms)
+      ΓêÜ ENV-08 ΓÇö Pada ako u produkciji URL pokazuje na localhost ili 127.0.0.1 (─ìak i preko HTTPS) (2 ms)
+  ≡ƒ¢í∩╕Å SEC-15 ΓÇö Za┼ítita od destruktivnog cleanup-a nad pogre┼ínom bazom
+    ΓêÜ SEC15-01 ΓÇö Dozvoljava lokalnu bazu sa _test sufiksom (1 ms)
+    ΓêÜ SEC15-02 ΓÇö Blokira bazu bez _test sufiksa (npr. produkcijska baza) (1 ms)
+    ΓêÜ SEC15-03 ΓÇö Blokira udaljeni (remote) host ─ìak i ako baza ima _test sufiks (1 ms)
+
+PASS src/tests/calculateStayPrice.unit.test.ts
+  calculateStayPrice ΓÇö osnovna ispravnost
+    ΓêÜ U01 ΓÇö 5 no─çi ├ù 100Γé¼ = 500Γé¼ za capacity 2 (3 ms)
+    ΓêÜ U02 ΓÇö 5 no─çi ├ù 130Γé¼ = 650Γé¼ za capacity 3 (1 ms)
+    ΓêÜ U03 ΓÇö 1 no─ç vra─ça ta─ìnu cenu (1 ms)
+    ΓêÜ U04 ΓÇö 0 no─çi vra─ça 0 (nema iteracije) (1 ms)
+  calculateStayPrice ΓÇö missing rate baca PRICING_FAILED
+    ΓêÜ U05 ΓÇö Baca gre┼íku ako nijedna stopa ne pokriva po─ìetni dan (4 ms)
+    ΓêÜ U06 ΓÇö Baca gre┼íku ako manjka rate za SREDNJI dan boravka (1 ms)
+    ΓêÜ U07 ΓÇö Poruka gre┼íke sadr┼╛i ta─ìan datum koji nedostaje (1 ms)
+    ΓêÜ U08 ΓÇö Baca gre┼íku za pogre┼ían kapacitet (capacity mismatch) (1 ms)
+  calculateStayPrice ΓÇö crossing season boundary
+    ΓêÜ U09 ΓÇö Boravak koji preseca granicu dve sezone koristi ispravnu cenu za svaki dan (1 ms)
+    ΓêÜ U10 ΓÇö Tri sezone sa razli─ìitim cenama ΓÇö ta─ìan ukupni zbir (1 ms)
+  calculateStayPrice ΓÇö DST sigurnost
+    ΓêÜ U11 ΓÇö Boravak koji prolazi kroz DST promenu (mart) vra─ça ta─ìan broj no─çi (1 ms)
+    ΓêÜ U12 ΓÇö Boravak koji prolazi kroz DST promenu (oktobar) vra─ça ta─ìan broj no─çi (1 ms)
+  calculateStayPrice ΓÇö grani─ìne vrednosti
+    ΓêÜ U13 ΓÇö 90 no─çi (MAX_BOOKING_DAYS) vra─ça ta─ìan zbir (2 ms)
+    ΓêÜ U14 ΓÇö Cena 0.01Γé¼ po no─çi ΓÇö egzaktan rezultat 0.3Γé¼ bez IEEE-754 gre┼íke na 30 no─çi (1 ms)
+    ΓêÜ U15 ΓÇö Sezonska stopa ─ìija granica pada ta─ìno na dan check-out ΓÇö ne ra─ìuna se (1 ms)
+    ΓêÜ U16 ΓÇö Ignori┼íe stope koje pripadaju drugom apartmanu ili kapacitetu ako postoji odgovaraju─ça stopa
+
+Test Suites: 1 failed, 5 passed, 6 total
+Tests:       2 failed, 112 passed, 114 total
+Snapshots:   0 total
+Time:        21.02 s
+Ran all test suites.
+
+[STATUS: GREŠKA / PALO (ExitCode: 1)]
+
+====================================================================
+KOMANDA: npm test --prefix frontend
+====================================================================
+
+> booking-app-frontend@1.0.0 test
+> vitest run
+
+≡ƒôí Proksi cilj postavljen na: http://localhost:4000/api
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90mD:/ZaostrogApp/booking-app/frontend[39m
+
+node.exe : [90mstderr[2m | src/tests/api-config.test.ts[2m > [22m[2m≡ƒ¢í∩╕Å SEC-09: Sanitizacija URL-a i PII/token podataka u remoteLogger[2m > [22m[2mFE-SEC-09 ΓÇö Uklanja query string/hash iz URL-a i redaktuje tokene, lozinke i emailove iz errorDetails
+At line:1 char:1
++ & "D:\Node.js/node.exe" "C:\Users\Administrator\AppData\Roaming\npm/n ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([90mstderr[2m...iz errorDetails:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[22m[39m[Frontend] Gre┼íka za korisnika gost@test.com na ?token=tajni-uuid-token-123 {
+  email: [32m'gost@test.com'[39m,
+  token: [32m'secret-jwt-123'[39m,
+  nested: { authorization: [32m'Bearer abc.def.ghi'[39m, safeCode: [32m'ERR_409'[39m }
+}
+
+ [32mΓ£ô[39m src/tests/api-config.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32mΓ£ô[39m src/tests/stress-and-attack.test.ts [2m([22m[2m18 tests[22m[2m)[22m[32m 58[2mms[22m[39m
+ [32mΓ£ô[39m src/tests/dates-and-pricing.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 26[2mms[22m[39m
+[90mstdout[2m | src/tests/frontend.test.tsx[2m > [22m[2museDragDrop[2m > [22m[2m[BUG-10] dragValid postaje false pri konfliktu tokom draga, a ostaje true na slobodnom terminu
+[22m[39m[DRAG DIAGNOSTICS - OVERLAP CHECK] {
+  daysShifted: [33m1[39m,
+  calculatedValid: [33mfalse[39m,
+  targetStart: [32m'2026-07-02'[39m,
+  targetEnd: [32m'2026-07-04'[39m
+}
+
+ [32mΓ£ô[39m src/tests/frontend.test.tsx [2m([22m[2m52 tests[22m[2m)[22m[33m 2982[2mms[22m[39m
+     [33m[2mΓ£ô[22m[39m submit dugme se aktivira kada su name i email popunjeni [33m 513[2mms[22m[39m
+     [33m[2mΓ£ô[22m[39m poziva createBooking sa ispravnim podacima na submit [33m 602[2mms[22m[39m
+     [33m[2mΓ£ô[22m[39m pritisak Enter u polju pokre─çe submit [33m 388[2mms[22m[39m
+     [33m[2mΓ£ô[22m[39m neautorizovani korisnik vidi /calendar (javni) [33m 317[2mms[22m[39m
+     [33m[2mΓ£ô[22m[39m [BUG-02] forma se submita bez gre┼íke [33m 486[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m4 passed[39m[22m[90m (4)[39m
+[2m      Tests [22m [1m[32m83 passed[39m[22m[90m (83)[39m
+[2m   Start at [22m 23:02:18
+[2m   Duration [22m 7.77s[2m (transform 676ms, setup 1.71s, import 1.57s, tests 3.09s, environment 12.84s)[22m
+
+
+[STATUS: USPEŠNO (ExitCode: 0)]
+
+====================================================================
+KOMANDA: npm run e2e
+====================================================================
+
+> booking-app@1.0.0 e2e
+> npx --prefix backend dotenv -e backend/.env.test -- playwright test
+
+node.exe : [WebServer] Debugger listening on ws://127.0.0.1:9229/e601ef38-ae46-45d9-9ae1-aade4757b89a
+At line:1 char:1
++ & "D:\Node.js/node.exe" "C:\Users\Administrator\AppData\Roaming\npm/n ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ([WebServer] Deb...e1-aade4757b89a:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+[WebServer] For help, see: https://nodejs.org/en/docs/inspector
+Error: Timed out waiting 30000ms from config.webServer.
+
+
+[STATUS: GREŠKA / PALO (ExitCode: 1)]
+
+

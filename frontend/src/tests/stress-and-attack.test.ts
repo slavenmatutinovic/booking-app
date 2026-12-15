@@ -15,7 +15,7 @@ import { createBookingApi } from '../api/bookings';
 
 // ── Mock: API ─────────────────────────────────────────────────────────────────
 vi.mock('../api/bookings', () => ({
-  createBooking: vi.fn(),
+  createBookingApi: vi.fn(),
   createBookingRequest: vi.fn(),
   deleteBooking: vi.fn(),
   updateBooking: vi.fn(),
@@ -41,7 +41,7 @@ describe('STRES-FE-01: pricingCalculator — edge cases', () => {
       startDateInput: parseYMDString('2027-06-01'),
       totalNights: 0,
       bookingCapacity: 2,
-      returnBreakdown: false,
+      returnBreakdown: true,
     });
     if (typeof result === 'number') throw new Error('Očekivan objekat sa breakdown-om');
     expect(result.breakdown).toHaveLength(0);
@@ -76,7 +76,7 @@ describe('STRES-FE-01: pricingCalculator — edge cases', () => {
       startDateInput: parseYMDString('2027-06-01'),
       totalNights: 5,
       bookingCapacity: 2,
-      returnBreakdown: false,
+      returnBreakdown: true,
     });
     if (typeof result === 'number') throw new Error('Očekivan objekat sa breakdown-om');
     // [IZMENA] Zamenjeno nepostojeće `result.totalNights` dužinom breakdown niza
@@ -291,18 +291,19 @@ describe('STRES-FE-05: XSS i opasni input u date poljima', () => {
 describe('STRES-FE-06: Brzo kreiranje i brisanje (optimistic update stabilnost)', () => {
   it('setBookings se poziva sa ispravnim niz transformacijama', async () => {
     const bookingsApiModule = (await import('../api/bookings')) as unknown as {
-      createBooking: Mock & { mockResolvedValue: (value: ApiBooking) => void };
+      createBookingApi: Mock & { mockResolvedValue: (value: ApiBooking) => void };
     };
 
-    bookingsApiModule.createBooking.mockResolvedValue({
+    bookingsApiModule.createBookingApi.mockResolvedValue({
       id: 'created-1',
       apartmentId: 'apt-1',
-      startDate: '2027-07-01T00:00:00.000Z',
-      endDate: '2027-07-05T00:00:00.000Z',
+      startDate: parseYMDString('2027-07-01'),
+      endDate: parseYMDString('2027-07-05'),
       guest: 'Test',
       email: 't@t.com',
       totalPrice: 400,
       status: 'CONFIRMED',
+      capacity: 2,
     });
 
     type SetBookingsUpdater = (prev: FrontendBooking[]) => FrontendBooking[];

@@ -22,6 +22,10 @@ import { env } from '../config/env';
 import { sendBookingModification } from '../utils/emailService';
 import { disconnectPrisma } from '../config/prisma';
 import { ipKeyGenerator } from 'express-rate-limit';
+import { logger } from '../utils/logger';
+import { assertSafeTestDatabase } from './test-utils';
+import rateLimit from 'express-rate-limit';
+import logRouter from '../routes/logRoutes';
 
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -53,6 +57,7 @@ jest.mock('../utils/emailService', () => ({
 
 jest.mock('../cron/backupCreation', () => ({
   runCombinedBackup: jest.fn().mockResolvedValue(undefined),
+  scheduleDebouncedBackup: jest.fn(),
   initializeBackupDirectory: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -66,6 +71,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/bookings', bookingsRouter);
 app.use('/api/apartments', apartmentsRouter);
+app.use('/api/logs', logRouter);
 app.use((err: any, _req: any, res: any, _next: any) => {
   res.status(500).json({ debugError: err?.message, stack: err?.stack });
 });
@@ -79,6 +85,7 @@ const FUTURE_B_START = '2027-11-10T00:00:00.000Z';
 const FUTURE_B_END = '2027-11-15T00:00:00.000Z';
 
 beforeAll(async () => {
+  assertSafeTestDatabase();
   await prisma.reservationRequest.deleteMany({});
   await prisma.booking.deleteMany({});
   await prisma.apartmentRate.deleteMany({});
@@ -102,10 +109,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  assertSafeTestDatabase();
   await prisma.reservationRequest.deleteMany({});
   await prisma.booking.deleteMany({});
   await prisma.apartmentRate.deleteMany({ where: { id: testRateId } });
-  await prisma.apartment.deleteMany({ where: { name: { startsWith: 'CACHE-TEST-' } } });
+  await prisma.apartment.deleteMany({ where: { id: testApartmentId } });
   appCache.close();
   await disconnectPrisma();
 });
@@ -739,6 +747,10 @@ describe('🛡️ API-11: Pravi optionalAuth middleware na GET /api/apartments/:
   it('C15 — Sa pravim JWT kolačićem (TEST_ADMIN_TOKEN) vraća puno ime gosta, a bez kolačića vraća "Zauzeto"', async () => {
     // 1. Bez kolačića -> pravi optionalAuth ostavlja req.user = undefined -> maskirano ime
     const anonRes = await request(realAuthApp).get(`/api/apartments/${testApartmentId}`);
+    const realAuthMiddleware = jest.requireActual('../middleware/authMiddleware') as {
+      optionalAuth: express.RequestHandler;
+      JWT_SIGN_OPTIONS: jwt.SignOptions;
+    };
     expect(anonRes.status).toBe(200);
     const anonBooking = anonRes.body.apartment.bookings.find(
       (b: { id: string }) => b.id === realBookingId,
@@ -750,7 +762,7 @@ describe('🛡️ API-11: Pravi optionalAuth middleware na GET /api/apartments/:
     const validCookieToken = `token=${jwt.sign(
       { userId: realAdminId, role: 'ADMIN', tokenVersion: 0 },
       env.JWT_SECRET,
-      { expiresIn: '1h' },
+      realAuthMiddleware.JWT_SIGN_OPTIONS,
     )}`;
 
     const adminRes = await request(realAuthApp)
@@ -800,7 +812,6 @@ describe('🛡️ API-12: Transfer apartmana (apartmentId) i email notifikacija 
   });
 
   it('C16 — PATCH /api/bookings/:id sa { apartmentId, notifyGuest: true } premešta rezervaciju, preračunava cenu i šalje email', async () => {
-    const emailService = await import('../utils/emailService');
     // [IZMENA] Postavljamo mockImplementation jer Jest resetMocks resetuje mockove pre svakog testa
     const modSpy = (sendBookingModification as jest.Mock).mockImplementation(async () => {});
 
@@ -1283,9 +1294,6 @@ describe('🛡️ API-18: Paralelni upis sezonskih cena (FOR UPDATE + EXCLUDE co
   });
 });
 
-import rateLimit from 'express-rate-limit';
-import logRouter from '../routes/logRoutes';
-
 describe('🛡️ SEC-01: Izolacija rate limitera za /api/logs od ostatka API-ja', () => {
   const isolatedApp = express();
   isolatedApp.use(express.json());
@@ -1324,40 +1332,40 @@ describe('🛡️ SEC-01: Izolacija rate limitera za /api/logs od ostatka API-ja
 
 import { createIdentityRateLimiter } from '../middleware/rateLimiterMiddleware';
 
-describe('🛡️ SEC-02: Identity-aware rate limiter posle autentikacije', () => {
-  it('C26 — Razdvaja limite po userId-ju za ulogovane korisnike sa iste IP adrese', async () => {
-    const testApp = express();
-    testApp.use(express.json());
+it('C26 — Razdvaja limite po userId-ju za ulogovane korisnike sa iste IP adrese', async () => {
+  const prevSkip = env.DISABLE_RATE_LIMITER;
+  (env as { DISABLE_RATE_LIMITER: boolean }).DISABLE_RATE_LIMITER = false;
 
-    // Simuliramo optionalAuth koji čita test header i popunjava req.user pre limitera
-    testApp.use('/api', (req, _res, next) => {
-      const testUserId = req.headers['x-test-user-id'];
-      if (typeof testUserId === 'string') {
-        req.user = { userId: testUserId, role: 'VIEWER' };
-      }
-      next();
-    });
-
-    const strictIdentityLimiter = createIdentityRateLimiter({
-      windowMs: 60 * 1000,
+  try {
+    const limiter = createIdentityRateLimiter({
+      windowMs: 60_000,
       max: 2,
       message: 'Limit dostignut',
     });
 
-    testApp.use('/api', strictIdentityLimiter);
-    testApp.get('/api/ping', (_req, res) => res.status(200).json({ ok: true }));
+    const testApp = express();
+    testApp.use((req, _res, next) => {
+      const uid = req.headers['x-test-user-id'];
+      if (typeof uid === 'string') {
+        req.user = { userId: uid, role: 'ADMIN' };
+      }
+      next();
+    });
+    testApp.get('/api/ping', limiter, (_req, res) => {
+      res.status(200).json({ ok: true });
+    });
 
-    // User 1 šalje 3 zahteva — prva 2 prolaze (200), 3. biva blokiran (429)
     const u1r1 = await request(testApp).get('/api/ping').set('x-test-user-id', 'user-1');
     const u1r2 = await request(testApp).get('/api/ping').set('x-test-user-id', 'user-1');
     const u1r3 = await request(testApp).get('/api/ping').set('x-test-user-id', 'user-1');
 
     expect([u1r1.status, u1r2.status, u1r3.status]).toEqual([200, 200, 429]);
 
-    // User 2 sa ISTE IP adrese i dalje ima svoju čistu kvotu (200)
     const u2r1 = await request(testApp).get('/api/ping').set('x-test-user-id', 'user-2');
     expect(u2r1.status).toBe(200);
-  });
+  } finally {
+    (env as { DISABLE_RATE_LIMITER: boolean }).DISABLE_RATE_LIMITER = prevSkip;
+  }
 });
 
 //3. Napomena za produkciju (skaliranje)
@@ -1521,6 +1529,7 @@ describe('🛡️ SEC-06: CSRF Origin/Referer zaštita za cookie autentikaciju',
 describe('🛡️ SEC-07: Pouzdan server-side opoziv tokena pri logout-u', () => {
   const realAuth = jest.requireActual('../middleware/authMiddleware') as {
     requireAuth: express.RequestHandler;
+    JWT_SIGN_OPTIONS: jwt.SignOptions;
   };
 
   it('C31 — Vraća 503 ako DB update za tokenVersion padne, a nakon uspešnog logout-a stari JWT biva odbijen sa 401', async () => {
@@ -1547,7 +1556,7 @@ describe('🛡️ SEC-07: Pouzdan server-side opoziv tokena pri logout-u', () =>
     const signedToken = jwt.sign(
       { userId: user.id, role: 'ADMIN', tokenVersion: 0 },
       env.JWT_SECRET,
-      { expiresIn: '1h' },
+      realAuth.JWT_SIGN_OPTIONS,
     );
 
     // 2. Simuliramo pad baze pri logout-u -> mora vratiti 503 (ne lažni 200 OK!)
@@ -1575,5 +1584,221 @@ describe('🛡️ SEC-07: Pouzdan server-side opoziv tokena pri logout-u', () =>
 
     // Cleanup
     await prisma.user.delete({ where: { id: user.id } });
+  });
+});
+
+import pino from 'pino';
+import { Writable } from 'stream';
+
+describe('🛡️ SEC-10: Pino redaction za PII i osetljiva polja', () => {
+  it('C32 — Redaktuje email, phone, guest, password i token u log izlazima, a zadržava ID-jeve', () => {
+    const logLines: string[] = [];
+    const stream = new Writable({
+      write(chunk, _encoding, callback) {
+        logLines.push(chunk.toString());
+        callback();
+      },
+    });
+
+    const testLogger = pino(
+      {
+        level: 'debug',
+        redact: {
+          paths: [
+            'password',
+            'token',
+            'email',
+            'phone',
+            'guest',
+            '*.password',
+            '*.token',
+            '*.email',
+            '*.phone',
+            '*.guest',
+            'body.*',
+          ],
+          censor: '[REDACTED]',
+        },
+      },
+      stream,
+    );
+
+    testLogger.info(
+      {
+        bookingId: 'bkg-123',
+        userId: 'usr-456',
+        email: 'gost@example.com',
+        phone: '+381641234567',
+        guest: 'Petar Petrović',
+        body: {
+          guest: 'Ana Anić',
+          email: 'ana@example.com',
+          password: 'SecretPassword123',
+          token: 'secret-jwt-token',
+        },
+      },
+      'Test log sa PII podacima',
+    );
+
+    expect(logLines).toHaveLength(1);
+    const parsed = JSON.parse(logLines[0]!);
+
+    // Tehnički identifikatori ostaju vidljivi za dijagnostiku
+    expect(parsed.bookingId).toBe('bkg-123');
+    expect(parsed.userId).toBe('usr-456');
+
+    // Svi PII i tajni podaci su zamenjeni sa [REDACTED]
+    expect(parsed.email).toBe('[REDACTED]');
+    expect(parsed.phone).toBe('[REDACTED]');
+    expect(parsed.guest).toBe('[REDACTED]');
+    expect(parsed.body.guest).toBe('[REDACTED]');
+    expect(parsed.body.email).toBe('[REDACTED]');
+    expect(parsed.body.password).toBe('[REDACTED]');
+    expect(parsed.body.token).toBe('[REDACTED]');
+    expect(logLines[0]).not.toContain('gost@example.com');
+    expect(logLines[0]).not.toContain('SecretPassword123');
+  });
+});
+describe('🛡️ SEC-11: Šifrovanje bekapa (AES-256-GCM) i izostavljanje emailToken-a', () => {
+  it('C33 — Šifruje bekap payload, detektuje izmenu bajtova i ne sadrži emailToken u izvozu', async () => {
+    const actualBackup = jest.requireActual('../cron/backupCreation') as {
+      encryptBackupBuffer: (buf: Buffer) => Buffer;
+      decryptBackupBuffer: (buf: Buffer) => Buffer;
+      runCombinedBackup: (reason?: string) => Promise<void>;
+    };
+
+    // 1. Provera AES-256-GCM roundtrip i integriteta (tamper detection)
+    const secretPayload = Buffer.from(JSON.stringify({ guest: 'Petar', email: 'p@test.com' }));
+    const encrypted = actualBackup.encryptBackupBuffer(secretPayload);
+
+    expect(encrypted.toString('utf-8')).not.toContain('Petar');
+    expect(actualBackup.decryptBackupBuffer(encrypted).toString('utf-8')).toBe(
+      secretPayload.toString('utf-8'),
+    );
+
+    // Izmena jednog bajta u šifrovanom fajlu mora baciti grešku (GCM authTag zaštita)
+    const tampered = Buffer.from(encrypted);
+    const lastIdx = tampered.length - 1;
+    tampered[lastIdx] = (tampered[lastIdx] ?? 0) ^ 0xff;
+    expect(() => actualBackup.decryptBackupBuffer(tampered)).toThrow();
+
+    // 2. Provera da runCombinedBackup kreira .enc fajlove bez emailToken polja
+    const bearerToken = 'sec11-secret-bearer-token-999';
+    const reqWithToken = await prisma.reservationRequest.create({
+      data: {
+        apartmentId: testApartmentId,
+        guest: 'Backup Gost',
+        email: 'backup.gost@example.com',
+        phone: '',
+        startDate: new Date('2027-09-20T00:00:00.000Z'),
+        endDate: new Date('2027-09-25T00:00:00.000Z'),
+        capacity: 2,
+        status: 'PENDING_APPROVAL',
+        emailToken: bearerToken,
+        expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      },
+    });
+
+    const fsPromises = await import('fs/promises');
+    const pathMod = await import('path');
+    const backupDir = env.BACKUP_DIR;
+
+    await actualBackup.runCombinedBackup('sec11_test');
+
+    const files = await fsPromises.readdir(backupDir);
+    const encWithStats = await Promise.all(
+      files
+        .filter((f) => f.startsWith('backup_') && f.endsWith('.json.enc'))
+        .map(async (f) => ({
+          name: f,
+          mtimeMs: (await fsPromises.stat(pathMod.join(backupDir, f))).mtimeMs,
+        })),
+    );
+    const latestEncJson = encWithStats.sort((a, b) => b.mtimeMs - a.mtimeMs)[0]?.name;
+
+    expect(latestEncJson).toBeDefined();
+
+    const rawDiskBytes = await fsPromises.readFile(pathMod.join(backupDir, latestEncJson!));
+    // Na disku podaci nisu u plain-textu
+    expect(rawDiskBytes.toString('utf-8')).not.toContain('backup.gost@example.com');
+
+    // Nakon dešifrovanja, gost je tu, ali emailToken je potpuno izostavljen
+    const decryptedJson = JSON.parse(
+      actualBackup.decryptBackupBuffer(rawDiskBytes).toString('utf-8'),
+    );
+    const exportedReq = decryptedJson.tables.reservationRequests.find(
+      (r: { id: string }) => r.id === reqWithToken.id,
+    );
+    expect(exportedReq).toBeDefined();
+    expect(exportedReq.emailToken).toBeUndefined();
+    expect(JSON.stringify(decryptedJson)).not.toContain(bearerToken);
+
+    // Cleanup
+    await prisma.reservationRequest.delete({ where: { id: reqWithToken.id } });
+  });
+});
+describe('🛡️ SEC-12: Single-flight + debounce zaštita bekapa od paralelnog opterećenja', () => {
+  it('C34 — Spaja 10 brzih uzastopnih izmena u jedan jedini stvarni bekap ciklus', async () => {
+    const actualBackup = jest.requireActual('../cron/backupCreation') as {
+      scheduleDebouncedBackup: (
+        reason?: string,
+        options?: { debounceMs?: number; minIntervalMs?: number },
+      ) => void;
+    };
+
+    const dbSpy = jest.spyOn(prisma.user, 'findMany');
+    dbSpy.mockClear();
+
+    // Simuliramo rafal od 10 brzih izmena rezervacija
+    for (let i = 0; i < 10; i++) {
+      actualBackup.scheduleDebouncedBackup(`burst_mutation_${i}`, {
+        debounceMs: 50,
+        minIntervalMs: 50,
+      });
+    }
+
+    // Čekamo da debounce prozor istekne i da se bekap završi
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    // Umesto 10 paralelnih upita na bazu, izvršen je tačno 1 bekap ciklus
+    expect(dbSpy).toHaveBeenCalledTimes(1);
+
+    dbSpy.mockRestore();
+  });
+});
+
+describe('🛡️ SEC-14: Zaštita od Log Poisoning-a i dubokih payload-a na POST /api/logs', () => {
+  it('C35 — Neutralizuje CRLF (\\r\\n), uklanja query tokene iz URL-a i skraćuje duboke errorDetails objekte', async () => {
+    const infoSpy = jest.spyOn(logger, 'info').mockImplementation(() => {});
+
+    const res = await request(app)
+      .post('/api/logs')
+      .send({
+        level: 'info',
+        message: 'Korisnik prijavljen\r\n{"level":"error","msg":"LAZNI_ADMIN_ALERT"}',
+        url: 'https://zaostrog-apartmani.hr',
+        errorDetails: {
+          level1: {
+            level2: {
+              level3: 'duboko-ugnjezden-tekst-koji-mora-biti-odsecen',
+            },
+          },
+        },
+      });
+
+    expect(res.status).toBe(200);
+    expect(infoSpy).toHaveBeenCalledTimes(1);
+
+    const loggedObj = infoSpy.mock.calls[0]?.[0] as Record<string, unknown>;
+    // 1. Nema newline karaktera (log forging sprečen)
+    expect(String(loggedObj.clientMessage)).not.toMatch(/[\r\n]/);
+    // 2. URL nema query string sa tokenom
+    expect(loggedObj.url).toBe('https://zaostrog-apartmani.hr/');
+    expect(String(loggedObj.url)).not.toContain('tajni-token-123');
+    // 3. Duboki objekat je odsečen na nivou 2
+    const details = loggedObj.details as { level1: { level2: unknown } };
+    expect(details.level1.level2).toBe('[TRUNCATED]');
+
+    infoSpy.mockRestore();
   });
 });

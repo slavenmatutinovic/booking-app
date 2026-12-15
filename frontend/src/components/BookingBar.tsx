@@ -28,7 +28,11 @@ function BookingTooltip({ b, showGuestDetails, canEdit }: BookingTooltipProps) {
         </div>
         <div className="tooltip-days">
           {totalNights} {totalNights === 1 ? 'noć' : 'noći'}
+          {b.capacity ? ` · ${b.capacity} os.` : ''}
+          {Number.isFinite(b.totalPrice) ? ` · ${b.totalPrice.toFixed(2)} €` : ''}
         </div>
+        {b.email ? <div className="tooltip-days">{b.email}</div> : null}
+        {b.phone ? <div className="tooltip-days">{b.phone}</div> : null}
         {canEdit && (
           <div style={{ fontSize: 10, opacity: 0.7, marginTop: 4 }}>Prevuci za pomeranje</div>
         )}
