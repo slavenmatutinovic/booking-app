@@ -59,6 +59,8 @@ model Booking {
   status      BookingStatus @default(CONFIRMED)
   totalPrice  Decimal       @default(0) @db.Decimal(10, 2)
   capacity    Int           @default(2)
+  sourceRequestId String?   @unique
+  sourceRequest   ReservationRequest? @relation(fields: [sourceRequestId], references: [id])
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
@@ -81,10 +83,12 @@ model ReservationRequest {
   expiresAt   DateTime
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
+  booking     Booking?      
 
   @@index([apartmentId, status])
   @@index([status, expiresAt])
   @@index([email])
+  
 }
 
 model ApartmentRate {

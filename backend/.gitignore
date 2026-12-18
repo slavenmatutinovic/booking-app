@@ -5,6 +5,7 @@ node_modules
 .env.production
 backend/.env
 frontend/.env
+shared/*.d.ts
 
 # Sakrivanje lokalnih Prisma konfiguracija sa kredencijalima
 backend/prisma.config.ts
@@ -21,3 +22,5 @@ backend/booking_app_secure_backups/
 test-results/
 playwright-report/
 coverage/
+
+*.tsbuildinfo

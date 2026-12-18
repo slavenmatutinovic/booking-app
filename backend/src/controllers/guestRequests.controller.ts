@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 
 import { prisma } from '../config/prisma';
 import { fireAndForget, logger } from '../utils/logger';
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { appCache, CACHE_KEYS, invalidateBookingCache } from '../utils/cache';
 import { sendNewRequestToAdmin, sendRequestReceivedToGuest } from '../utils/emailService';
 import { env } from '../config/env';
@@ -14,6 +14,10 @@ import {
 import { CreateGuestRequestInput } from '../../../shared/validators';
 
 const MAX_PENDING_PER_SLOT = 5;
+
+function hashEmailToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
 
 //Tipizovana greška za tok verifikacije — nosi tačan HTTP status kod (404, 409, 410)
 class VerificationError extends Error {
@@ -35,8 +39,9 @@ async function resolveValidPendingRequest(
   token: string,
   now: Date = new Date(),
 ) {
+  const tokenHash = hashEmailToken(token);
   const target = await db.reservationRequest.findFirst({
-    where: { emailToken: token },
+    where: { emailToken: tokenHash },
     include: { apartment: { select: { id: true, name: true, isDeleted: true } } },
   });
 
@@ -158,10 +163,11 @@ export const confirmReservationEmail = async (
 
         // 5. Atomski uslovni updateMany — prolazi isključivo ako je token i dalje isti,
         //    status PENDING_EMAIL i rok važenja nije istekao (sprečava race condition)
+        const tokenHash = hashEmailToken(token);
         const updated = await tx.reservationRequest.updateMany({
           where: {
             id: target.id,
-            emailToken: token,
+            emailToken: tokenHash,
             status: 'PENDING_EMAIL',
             expiresAt: { gt: now },
           },
@@ -249,6 +255,7 @@ export const createBookingRequest = async (
     const prismaEndDate = dateOnlyToPrismaDate(endDate);
     const emailTimeout = new Date(Date.now() + 2 * 60 * 60 * 1000);
     const token = randomUUID();
+    const tokenHash = hashEmailToken(token);
 
     const newRequest = await prisma.$transaction(async (tx) => {
       const lockedApartments = await tx.$queryRaw<{ id: string }[]>`
@@ -272,7 +279,7 @@ export const createBookingRequest = async (
           // DODATO (PL-06): Upis broja osoba u bazu kako bi odobravanje zahteva imalo tačan kapacitet
           capacity: Number(capacity),
           status: 'PENDING_EMAIL',
-          emailToken: token,
+          emailToken: tokenHash,
           expiresAt: emailTimeout,
         },
         include: {

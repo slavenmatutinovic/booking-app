@@ -1,20 +1,12 @@
 import { z } from 'zod';
-import {
-  todayYMD,
-  nightsBetween,
-  isValidYMD,
-  parseYMDString,
-  type YMDString,
-  type ymdStringBrand,
-} from './dates';
+import { todayYMD, nightsBetween, isValidYMD, parseYMDString, type YMDString } from './dates';
 import { MAX_BOOKING_DAYS } from './index';
-export type { ymdStringBrand } from './dates';
 
-export const ymdDateField = (errorMsg: string) =>
+export const ymdDateField = (errorMsg: string): z.ZodType<YMDString> =>
   z
-    .string({ error: errorMsg })
+    .string({ message: errorMsg })
     .refine(isValidYMD, { message: errorMsg })
-    .transform((val): YMDString => parseYMDString(val));
+    .transform((val) => parseYMDString(val));
 
 /**
  * Proverava redosled datuma (odlazak posle dolaska) i maksimalno trajanje (MAX_BOOKING_DAYS).

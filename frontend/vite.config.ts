@@ -2,6 +2,7 @@
 
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import path from 'path';
 
 export default defineConfig(({ mode }) => {
   // Učitavamo .env varijable za trenutno okruženje (development/production)
@@ -26,6 +27,11 @@ export default defineConfig(({ mode }) => {
       // Kreiraj fajl src/setupTests.ts i u njega stavi: import '@testing-library/jest-dom';
       setupFiles: ['./src/setupTests.ts'],
     },
+    resolve: {
+      alias: {
+        '@shared': path.resolve(import.meta.dirname, '../shared'),
+      },
+    },
 
     // 🌐 Razvojni server sa optimizovanim proksijem za sesije
     server: {
@@ -43,6 +49,7 @@ export default defineConfig(({ mode }) => {
 
     // 📦 Produkcijski build parametri
     build: {
+      esbuild: { drop: ['console', 'debugger'] },
       outDir: 'dist',
       minify: 'esbuild',
     },

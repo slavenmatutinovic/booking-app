@@ -61,6 +61,10 @@ if (!globalForPrisma.prisma) {
     connectionTimeoutMillis: 2000,
   });
 
+  poolInstance.on('error', (err) => {
+    logger.error({ err }, 'Neočekivana greška na neaktivnom PostgreSQL klijentu u pool-u');
+  });
+
   prismaInstance = createExtendedPrismaClient(poolInstance);
 
   if (env.NODE_ENV !== 'production') {
