@@ -7,17 +7,10 @@ import { appCache, CACHE_KEYS, invalidateBookingCache } from '../utils/cache';
 import { sendNewRequestToAdmin, sendRequestReceivedToGuest } from '../utils/emailService';
 import { env } from '../config/env';
 import { findConflictingBooking } from '../utils/bookingConflict';
-import {
-  dateOnlyToPrismaDate,
-  prismaDateToDateOnly,
-} from '../../../backend/src/config/persistance/dateAdapter';
+import { dateOnlyToPrismaDate, prismaDateToDateOnly } from '../config/persistance/dateAdapter';
 import { CreateGuestRequestInput } from '../../../shared/validators';
-
+import { hashEmailToken } from '../utils/email/helpers';
 const MAX_PENDING_PER_SLOT = 5;
-
-function hashEmailToken(rawToken: string): string {
-  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
-}
 
 //Tipizovana greška za tok verifikacije — nosi tačan HTTP status kod (404, 409, 410)
 class VerificationError extends Error {

@@ -6,6 +6,7 @@ import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
 import { cleanAllTestTables } from './test-utils';
+import { hashEmailToken } from '../utils/email/helpers';
 
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -82,6 +83,8 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
+let rawToken: string | null;
+
 // =============================================================================
 // BLOK 1: FAZA 1 — Gost šalje zahtev (PENDING_EMAIL)
 // =============================================================================
@@ -101,6 +104,12 @@ describe('📬 Faza 1 — Kreiranje zahteva gosta', () => {
       capacity: 2,
     });
 
+    const sentMailData = guestSpy.mock.calls[0]?.[0] as { verificationLink?: string };
+    rawToken = new URL(sentMailData.verificationLink!).searchParams.get('token');
+    if (!rawToken) {
+      throw new Error('Verifikacioni token nedostaje u linku poslatom gostu.');
+    }
+
     expect(res.status).toBe(201);
     expect(res.body.requestId).toBeDefined();
     expect(res.body.message).toMatch(/potvrdite/i);
@@ -110,7 +119,7 @@ describe('📬 Faza 1 — Kreiranje zahteva gosta', () => {
     });
     expect(dbReq).not.toBeNull();
     expect(dbReq!.status).toBe('PENDING_EMAIL');
-    expect(dbReq!.emailToken).not.toBeNull();
+    expect(dbReq!.emailToken).toBe(hashEmailToken(rawToken!));
     expect(guestSpy).toHaveBeenCalledTimes(1);
   });
 
@@ -164,6 +173,7 @@ describe('📬 Faza 1 — Kreiranje zahteva gosta', () => {
 describe('✅ Faza 2 — Email verifikacija (API-16)', () => {
   let emailToken: string;
   let requestId: string;
+  const rawToken = 'test-token-verify-123';
 
   beforeAll(async () => {
     const newReq = await prisma.reservationRequest.create({
@@ -176,11 +186,11 @@ describe('✅ Faza 2 — Email verifikacija (API-16)', () => {
         endDate: new Date('2027-08-15T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: 'test-token-verify-123',
+        emailToken: hashEmailToken(rawToken),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
-    emailToken = 'test-token-verify-123';
+    emailToken = rawToken;
     requestId = newReq.id;
   });
 
@@ -223,7 +233,7 @@ describe('✅ Faza 2 — Email verifikacija (API-16)', () => {
         endDate: new Date('2027-09-07T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: 'expired-token-xyz',
+        emailToken: hashEmailToken('expired-token-xyz'),
         expiresAt: new Date(Date.now() - 1000),
       },
     });

@@ -41,6 +41,7 @@ import {
   sendRequestReceivedToGuest,
   sendRequestRejectedToGuest,
 } from '../utils/emailService';
+import { hashEmailToken } from '../utils/email/helpers';
 
 const app = express();
 app.use(express.json());
@@ -223,11 +224,15 @@ describe('📬 Zahtevi gostiju (ReservationRequest)', () => {
     // Čitamo generisani token i potvrđujemo ga preko atomskog POST /api/bookings/verify
     const dbReq = await prisma.reservationRequest.findUnique({ where: { id: createdRequestId } });
     expect(dbReq?.emailToken).toBeTruthy();
+    const sentMailData = guestMailSpy.mock.calls[0]?.[0] as { verificationLink?: string };
+    const rawToken = new URL(sentMailData.verificationLink!).searchParams.get('token');
+    if (!rawToken) {
+      throw new Error('Verifikacioni token nedostaje u linku poslatom gostu.');
+    }
 
-    const verifyRes = await request(app)
-      .post('/api/bookings/verify')
-      .send({ token: dbReq!.emailToken });
+    const verifyRes = await request(app).post('/api/bookings/verify').send({ token: rawToken });
     expect(verifyRes.status).toBe(200);
+    expect(dbReq?.emailToken).toBe(hashEmailToken(rawToken));
     expect(adminMailSpy).toHaveBeenCalledTimes(1);
   });
 
