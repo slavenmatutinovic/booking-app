@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ymdDateField, type ymdStringBrand } from '../../../shared/validators';
+import { ymdDateField } from '../../../shared/validators';
 
 export const createApartmentSchema = z.object({
   name: z

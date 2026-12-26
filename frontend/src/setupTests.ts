@@ -1,4 +1,4 @@
-import '@testing-library/jest-dom';
+import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
 
 // [NOVO] jsdom ne implementira matchMedia koji koristi react-hot-toast (<Toaster />)

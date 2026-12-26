@@ -48,7 +48,7 @@ export const login = async (req: Request, res: Response, next: NextFunction): Pr
     const jwtToken = jwt.sign(
       { userId: user.id, role: user.role, tokenVersion: user.tokenVersion },
       env.JWT_SECRET,
-      JWT_SIGN_OPTIONS,
+      { ...JWT_SIGN_OPTIONS },
     );
 
     res.cookie('token', jwtToken, {

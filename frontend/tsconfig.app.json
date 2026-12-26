@@ -13,7 +13,7 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
-    "types": ["vite/client"],
+    "types": ["vite/client", "vitest/globals", "@testing-library/jest-dom"],
 
     /* Paths */
 
@@ -27,6 +27,5 @@
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "../shared"],
-  "exclude": ["src/tests", "**/*.test.ts", "**/*.test.tsx"]
+  "include": ["src", "../shared"]
 }

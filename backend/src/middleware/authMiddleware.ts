@@ -122,7 +122,6 @@ export const requireAuth = async (
   }
 
   try {
-    const JWT_SECRET = env.JWT_SECRET;
     const payload = verifyAndParseJwt(token);
     if (!payload) {
       logger.warn('⚠️ requireAuth — Neispravan, istekao ili malformiran JWT token');
@@ -194,7 +193,6 @@ export const optionalAuth = async (
   }
 
   try {
-    const JWT_SECRET = env.JWT_SECRET;
     const payload = verifyAndParseJwt(token);
     if (!payload) {
       next();

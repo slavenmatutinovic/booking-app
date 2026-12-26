@@ -426,33 +426,3 @@ export function scheduleDebouncedBackup(
   }, effectiveDelay);
   debounceTimer.unref();
 }
-
-async function executeSingleFlightBackup(options?: {
-  debounceMs?: number;
-  minIntervalMs?: number;
-}): Promise<void> {
-  if (isBackupRunning) {
-    hasPendingBackupRequest = true;
-    return;
-  }
-
-  isBackupRunning = true;
-  hasPendingBackupRequest = false;
-  const trigger = pendingTriggerReason;
-  pendingTriggerReason = undefined;
-
-  try {
-    await runCombinedBackup(trigger);
-  } catch (err) {
-    logger.error({ err, trigger }, '❌ SEC-12: Zakazani bekap nije uspeo');
-  } finally {
-    isBackupRunning = false;
-    lastBackupCompletedAt = Date.now();
-
-    // Ako su stigle nove izmene dok je prethodni bekap trajao, zakaži tačno jedan naredni
-    if (hasPendingBackupRequest) {
-      hasPendingBackupRequest = false;
-      scheduleDebouncedBackup(pendingTriggerReason ?? 'coalesced_mutations', options);
-    }
-  }
-}

@@ -5,7 +5,7 @@ import { prisma } from '../config/prisma';
 import { runCombinedBackup } from '../cron/backupCreation';
 import { sendBookingConfirmation } from '../utils/emailService';
 import { appCache, invalidateBookingCache, CACHE_KEYS } from '../utils/cache';
-import { nightsBetween, YMDString } from '../../../shared/dates';
+import { nightsBetween } from '../../../shared/dates';
 import { CreateBookingInput } from '../../../shared/validators';
 import {
   dateOnlyToPrismaDate,

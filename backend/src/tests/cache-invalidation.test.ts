@@ -26,6 +26,7 @@ import { logger } from '../utils/logger';
 import { assertSafeTestDatabase } from './test-utils';
 import rateLimit from 'express-rate-limit';
 import logRouter from '../routes/logRoutes';
+import { hashEmailToken } from '../utils/email/helpers';
 
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _res: any, next: any) => {
@@ -553,6 +554,7 @@ describe('🛡️ API-07: Soft-deleted apartman vraća 404 na svim write rutama'
 
   it('C12 — GET /api/bookings/verify i POST /api/bookings/requests/approve vraćaju 404 ako je apartman u međuvremenu obrisan', async () => {
     // 1. Verifikacija zahteva za apartman koji je u međuvremenu označen kao isDeleted: true
+    const rawToken = 'token-soft-deleted-apt-test';
     const pendingEmailReq = await prisma.reservationRequest.create({
       data: {
         apartmentId: deletedAptId,
@@ -563,14 +565,12 @@ describe('🛡️ API-07: Soft-deleted apartman vraća 404 na svim write rutama'
         endDate: new Date('2027-08-14T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: 'token-soft-deleted-apt-test',
+        emailToken: hashEmailToken(rawToken),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
 
-    const verifyRes = await request(app).get(
-      `/api/bookings/verify?token=${pendingEmailReq.emailToken}`,
-    );
+    const verifyRes = await request(app).get(`/api/bookings/verify?token=${rawToken}`);
     expect(verifyRes.status).toBe(404);
     expect(verifyRes.body.error).toContain('Apartman više nije dostupan');
 
@@ -762,7 +762,7 @@ describe('🛡️ API-11: Pravi optionalAuth middleware na GET /api/apartments/:
     const validCookieToken = `token=${jwt.sign(
       { userId: realAdminId, role: 'ADMIN', tokenVersion: 0 },
       env.JWT_SECRET,
-      realAuthMiddleware.JWT_SIGN_OPTIONS,
+      { ...realAuthMiddleware.JWT_SIGN_OPTIONS },
     )}`;
 
     const adminRes = await request(realAuthApp)
@@ -817,6 +817,8 @@ describe('🛡️ API-12: Transfer apartmana (apartmentId) i email notifikacija 
 
     modSpy.mockClear();
 
+    const token = `preview-safe-token-${Date.now()}`;
+    const hashedToken = hashEmailToken(token);
     // 1. Kreiramo rezervaciju na prvom apartmanu (3 noćenja x 100€ = 300€)
     const createRes = await request(app).post('/api/bookings').send({
       apartmentId: testApartmentId,
@@ -1052,6 +1054,7 @@ describe('🛡️ API-16: GET preview bez sporednih efekata i atomska POST verif
     adminMailSpy.mockClear();
 
     const token = `preview-safe-token-${Date.now()}`;
+    const hashedToken = hashEmailToken(token);
     const reqRecord = await prisma.reservationRequest.create({
       data: {
         apartmentId: testApartmentId,
@@ -1062,7 +1065,7 @@ describe('🛡️ API-16: GET preview bez sporednih efekata i atomska POST verif
         endDate: new Date('2027-01-14T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: token,
+        emailToken: hashedToken,
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
@@ -1078,7 +1081,7 @@ describe('🛡️ API-16: GET preview bez sporednih efekata i atomska POST verif
     // Status u bazi i token moraju ostati potpuno netaknuti
     const afterGet = await prisma.reservationRequest.findUnique({ where: { id: reqRecord.id } });
     expect(afterGet?.status).toBe('PENDING_EMAIL');
-    expect(afterGet?.emailToken).toBe(token);
+    expect(afterGet?.emailToken).toBe(hashedToken);
     expect(adminMailSpy).not.toHaveBeenCalled();
 
     // Cleanup
@@ -1103,7 +1106,7 @@ describe('🛡️ API-16: GET preview bez sporednih efekata i atomska POST verif
         endDate: new Date('2027-01-20T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: token,
+        emailToken: hashEmailToken(token),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
@@ -1149,7 +1152,7 @@ describe('🛡️ API-17: Paralelna verifikacija i zaključavanje reda (FOR UPDA
         endDate: new Date('2027-08-05T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: token,
+        emailToken: hashEmailToken(token),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
@@ -1207,7 +1210,7 @@ describe('🛡️ API-17: Paralelna verifikacija i zaključavanje reda (FOR UPDA
         endDate: end,
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: 'api17-slot-token-5',
+        emailToken: hashEmailToken('api17-slot-token-5'),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
@@ -1221,7 +1224,7 @@ describe('🛡️ API-17: Paralelna verifikacija i zaključavanje reda (FOR UPDA
         endDate: end,
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: 'api17-slot-token-6',
+        emailToken: hashEmailToken('api17-slot-token-6'),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });
@@ -1556,7 +1559,7 @@ describe('🛡️ SEC-07: Pouzdan server-side opoziv tokena pri logout-u', () =>
     const signedToken = jwt.sign(
       { userId: user.id, role: 'ADMIN', tokenVersion: 0 },
       env.JWT_SECRET,
-      realAuth.JWT_SIGN_OPTIONS,
+      { ...realAuth.JWT_SIGN_OPTIONS },
     );
 
     // 2. Simuliramo pad baze pri logout-u -> mora vratiti 503 (ne lažni 200 OK!)
@@ -1776,7 +1779,7 @@ describe('🛡️ SEC-14: Zaštita od Log Poisoning-a i dubokih payload-a na POS
       .send({
         level: 'info',
         message: 'Korisnik prijavljen\r\n{"level":"error","msg":"LAZNI_ADMIN_ALERT"}',
-        url: 'https://zaostrog-apartmani.hr',
+        url: 'https://zaostrog-apartmani.hr/',
         errorDetails: {
           level1: {
             level2: {

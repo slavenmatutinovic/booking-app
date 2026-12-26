@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeAll, afterAll, jest } from '@jest/globals';
 import request from 'supertest';
 import express from 'express';
+import { hashEmailToken } from '../utils/email/helpers';
 
 jest.mock('../middleware/authMiddleware', () => ({
   requireAuth: (req: any, _r: any, next: any) => {
@@ -112,7 +113,7 @@ describe('📧 Email notifikacije', () => {
         endDate: new Date('2028-07-05T00:00:00.000Z'),
         capacity: 2,
         status: 'PENDING_EMAIL',
-        emailToken: 'email-notif-test-token',
+        emailToken: hashEmailToken('email-notif-test-token'),
         expiresAt: new Date(Date.now() + 2 * 60 * 60 * 1000),
       },
     });

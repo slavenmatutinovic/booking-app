@@ -1,8 +1,9 @@
 import { Request, Response, NextFunction } from 'express';
 
 import { prisma } from '../config/prisma';
+
 import { fireAndForget, logger } from '../utils/logger';
-import { createHash, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
 import { appCache, CACHE_KEYS, invalidateBookingCache } from '../utils/cache';
 import { sendNewRequestToAdmin, sendRequestReceivedToGuest } from '../utils/emailService';
 import { env } from '../config/env';

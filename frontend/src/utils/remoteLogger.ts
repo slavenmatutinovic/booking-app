@@ -163,7 +163,9 @@ export const remoteLogger = async ({
   // import.meta.env.DEV je Vite konstanta — u production build-u se uklanja.
   // Koristimo dinamički pristup (console[level]) umesto if/else za čistoću.
   if (import.meta.env.DEV) {
-    console[level](`[Frontend] ${message}`, errorDetails ?? '');
+    if (level === 'error') console.error(`[Frontend] ${message}`, errorDetails ?? '');
+    else if (level === 'warn') console.warn(`[Frontend] ${message}`, errorDetails ?? '');
+    else console.info(`[Frontend] ${message}`, errorDetails ?? '');
   }
 
   // ── Slanje na backend ─────────────────────────────────────────────────────

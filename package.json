@@ -8,6 +8,7 @@
     "build": "cd backend && npm run build && cd ../frontend && npm run build",
     "db:migrate:deploy": "cd backend && npm run db:migrate:deploy",
     "db:migrate:status": "cd backend && npm run db:migrate:status",
+    "e2e:prep": "cd backend && npx dotenv-cli -e .env.test -- prisma db push --accept-data-loss && npx dotenv-cli -e .env.test -- npx ts-node --transpile-only src/utils/seed.ts",
     "e2e": "npx --prefix backend dotenv-cli -e backend/.env.test -- playwright test",
     "e2e:headed": "npx --prefix backend dotenv-cli -e backend/.env.test -- playwright test --headed",
     "e2e:ui": "npx --prefix backend dotenv-cli -e backend/.env.test -- playwright test --ui",
@@ -19,6 +20,7 @@
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.60.0",
     "@typescript-eslint/eslint-plugin": "^8.59.4",
     "@typescript-eslint/parser": "^8.59.4",
@@ -28,6 +30,13 @@
     "eslint-plugin-prettier": "^5.5.6",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "prettier": "^3.8.4"
+    "globals": "^17.6.0",
+    "prettier": "^3.8.4",
+    "typescript-eslint": "^8.59.2"
+  },
+  "overrides": {
+    "eslint-plugin-react": {
+      "eslint": "$eslint"
+    }
   }
 }

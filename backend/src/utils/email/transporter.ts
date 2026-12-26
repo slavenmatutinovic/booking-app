@@ -55,7 +55,9 @@ export async function sendMailWithRetry(mailOptions: MailPayload, attempt = 1): 
       { attemptsExhausted: attempt, target: mailOptions.to, err },
       '❌ [MAIL ENGINE CRITICAL] Slanje email obaveštenja definitivno neuspešno nakon 3 uzastopna pokušaja!',
     );
-    throw new Error(`Email dostava prekinuta nakon maksimalnog broja pokušaja: ${errorMsg}`);
+    throw new Error(`Email dostava prekinuta nakon maksimalnog broja pokušaja: ${errorMsg}`, {
+      cause: err,
+    });
   }
 }
 

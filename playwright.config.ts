@@ -22,15 +22,21 @@ export default defineConfig({
 
   webServer: [
     {
-      command: 'npm --prefix backend run dev',
+      command: 'npx --prefix backend ts-node --transpile-only backend/src/server.ts',
       url: 'http://localhost:4000/api/health',
-      reuseExistingServer: !isCI,
+      reuseExistingServer: false,
       timeout: 30_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: {
+        NODE_ENV: 'development',
+        PORT: '4000',
+      },
     },
     {
       command: 'npm --prefix frontend run dev',
       url: 'http://localhost:5173',
-      reuseExistingServer: !isCI,
+      reuseExistingServer: false,
       timeout: 30_000,
     },
   ],

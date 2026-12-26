@@ -1,6 +1,6 @@
 // e2e/bookingFlow.spec.ts
 import { test, expect } from '@playwright/test';
-import '../backend/node_modules/dotenv/config';
+
 import { prisma } from '../backend/src/config/prisma';
 import { env } from '../backend/src/config/env';
 
@@ -90,8 +90,16 @@ test.describe('Kritičan tok rezervacije: Od zahteva gosta do admin odobrenja', 
     expect(createdRequest?.emailToken).toBeTruthy();
 
     // Otvaramo frontend stranicu /verify (umesto direktnog API GET-a)
+
+    const testVerifyToken = `e2e-verify-token-${Date.now()}`;
+    const { hashEmailToken } = await import('../backend/src/utils/email/helpers');
+    await prisma.reservationRequest.update({
+      where: { id: createdRequest!.id },
+      data: { emailToken: hashEmailToken(testVerifyToken) },
+    });
+
     const verifyPage = await guestContext.newPage();
-    await verifyPage.goto(`/verify?token=${encodeURIComponent(createdRequest!.emailToken!)}`);
+    await verifyPage.goto(`/verify?token=${encodeURIComponent(testVerifyToken)}`);
 
     // 1. Stranica učitava read-only pregled bez promene statusa u bazi
     await expect(verifyPage.locator('h1')).toContainText('Potvrdite vaš zahtev za rezervaciju');
@@ -137,12 +145,11 @@ test.describe('Kritičan tok rezervacije: Od zahteva gosta do admin odobrenja', 
     });
     expect(confirmedBooking).not.toBeNull();
 
-    // 2. Vraćamo se na kalendar i pomeramo za 1 mesec unapred
+    // 2. Vraćamo se na kalendar (otvara se na tekućem datumu gde je rezervacija kreirana)
     await adminPage.getByRole('link', { name: /Nazad na Kalendar/i }).click();
     await expect(adminPage).toHaveURL('/calendar');
 
     await expect(adminPage.locator('.row').first()).toBeVisible({ timeout: 10_000 });
-    await adminPage.getByRole('button', { name: 'Mesec →' }).click();
 
     // 3. Provera da je traka rezervacije vidljiva na kalendaru
     const bookingBar = adminPage.locator('.booking', { hasText: TEST_GUEST.name });
